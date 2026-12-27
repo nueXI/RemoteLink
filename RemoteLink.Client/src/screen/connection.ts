@@ -31,6 +31,8 @@ export type Command =
   | { t: 'screen'; index: number }
   | { t: 'quality'; quality: Quality }
   | { t: 'audio'; on: boolean }
+  /** A line for the PC's log: which player is in use, or why one gave up. */
+  | { t: 'report'; text: string }
   | { t: 'move'; x: number; y: number }
   | { t: 'button'; button: number; down: boolean }
   | { t: 'click'; button: number; x?: number; y?: number }

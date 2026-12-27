@@ -109,6 +109,7 @@ export default function ScreenSettings({ session, snapshot, onClose }: Props) {
         <p className="sheet-stats">
           {snapshot.renderer && RENDERER_NAMES[snapshot.renderer]} · {snapshot.fps} fps · {snapshot.mbps.toFixed(1)} Mbps
           {snapshot.latencyMs !== null && ` · ${Math.round(snapshot.latencyMs)} ms network delay`}
+          {settings.video === 'auto' && snapshot.fallbackReason && <><br />Not using H.264: {snapshot.fallbackReason}</>}
           {stats && <><br />PC: {stats.method} capture {stats.captureMs} ms, encode {stats.encodeMs} ms{stats.encoder && ` (${stats.encoder})`}</>}
         </p>
       </div>

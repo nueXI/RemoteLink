@@ -199,7 +199,12 @@ A full-window `<dialog>` used by Files and by chat. It adds a browser history en
 
 ### Renderers
 
-In order of preference: `webcodecs` (HTTPS or localhost), `mse` (H.264 in a `<video>`, works on plain HTTP), `jpeg`. A renderer that fails, or shows nothing within 5 seconds of receiving data, is skipped for the rest of the session. Choosing a video format in Screen settings tries them all again.
+In order of preference: `webcodecs` (HTTPS or localhost), `mse` (H.264 in a `<video>`, works on plain HTTP), `jpeg`. A renderer that shows nothing within 6 seconds of receiving data, or keeps failing after it worked, is skipped for the rest of the session. Choosing a video format or picture quality in Screen settings tries them all again.
+
+- **Delay:** `mse` starts 0.1 s behind the newest frame. Each time playback runs dry it stays a little further behind, up to 0.6 s, because phone decoders often hold several frames back. It catches up by playing slightly faster, and jumps only to a new keyframe.
+- **Tap to start:** some phones refuse to start video by themselves, for example in battery saver. The app then asks for a tap instead of switching to JPEG.
+- **No blanking:** the last picture stays up during a reconnect or a change of renderer, until the new one has something to show.
+- **Diagnosis:** the renderer in use, and the reason another one gave up, go to the PC's log as `Viewer <n>: …`. Screen settings shows the reason too.
 
 ### Control
 

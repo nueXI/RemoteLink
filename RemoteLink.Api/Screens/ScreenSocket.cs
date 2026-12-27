@@ -17,7 +17,10 @@ public sealed class ScreenSocket(
     ILogger<ScreenSocket> logger)
 {
     private const int MaxMessageBytes = 1024 * 1024;
+    private const int MaxReports = 30, MaxReportLength = 400;
     private static readonly TimeSpan AuthTimeout = TimeSpan.FromSeconds(10);
+
+    private int _lastViewer;
 
     public async Task HandleAsync(HttpContext context)
     {
@@ -36,7 +39,7 @@ public sealed class ScreenSocket(
                 await socket.CloseAsync(WebSocketCloseStatus.PolicyViolation, "unauthorized", cts.Token);
                 return;
             }
-            await ServeAsync(socket, cts);
+            await ServeAsync(socket, cts, Clean(context.Request.Headers.UserAgent.ToString()));
         }
         catch (Exception ex) when (ex is WebSocketException or OperationCanceledException)
         {
@@ -54,8 +57,11 @@ public sealed class ScreenSocket(
             && accessToken.IsValid(Text(root, "token"));
     }
 
-    private async Task ServeAsync(WebSocket socket, CancellationTokenSource cts)
+    private async Task ServeAsync(WebSocket socket, CancellationTokenSource cts, string browser)
     {
+        int  id      = Interlocked.Increment(ref _lastViewer), reports = 0;
+        long started = Environment.TickCount64;
+        logger.LogInformation("Viewer {Id} connected: {Browser}", id, browser);
         var client      = new ScreenClient(socket);
         var heldButtons = new HashSet<int>();
         sessions.Add(client);
@@ -66,6 +72,13 @@ public sealed class ScreenSocket(
             {
                 using (message)
                 {
+                    if (Text(message.RootElement, "t") == "report")
+                    {
+                        // Phones have no console to look at, so what they say goes in the log here.
+                        if (reports++ < MaxReports)
+                            logger.LogInformation("Viewer {Id}: {Report}", id, Clean(Text(message.RootElement, "text")));
+                        continue;
+                    }
                     try { Execute(client, message.RootElement, heldButtons); }
                     catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException or FormatException)
                     {
@@ -77,6 +90,7 @@ public sealed class ScreenSocket(
         finally
         {
             sessions.Remove(client);
+            logger.LogInformation("Viewer {Id} left after {Seconds} s", id, (Environment.TickCount64 - started) / 1000);
             audio.UpdateDemand();
             // Never leave the PC mid-drag because a phone lost its connection.
             foreach (var button in heldButtons) input.MouseButton(button, false);
@@ -141,6 +155,10 @@ public sealed class ScreenSocket(
 
     private void Move(JsonElement m) =>
         input.MoveMouse(m.GetProperty("x").GetDouble(), m.GetProperty("y").GetDouble(), sessions.CurrentScreen.Bounds);
+
+    /// <summary>Makes text from a viewer safe to put on one line of the log.</summary>
+    private static string Clean(string? text) =>
+        new((text ?? "").Take(MaxReportLength).Select(c => char.IsControl(c) ? ' ' : c).ToArray());
 
     private static string? Text(JsonElement m, string name) =>
         m.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

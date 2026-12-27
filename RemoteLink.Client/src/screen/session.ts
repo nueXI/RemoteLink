@@ -18,7 +18,14 @@ export interface Snapshot {
   server: ServerState | null;
   stats: ServerStats | null;
   renderer: RendererKind | null;
+  /** The current stream has shown something. */
   hasFrame: boolean;
+  /** Something is on screen, even if it is the last picture from before a reconnect. */
+  hasPicture: boolean;
+  /** The browser won't start the video until it is tapped. */
+  blocked: boolean;
+  /** Why the best kind of video isn't being used, if it isn't. */
+  fallbackReason: string | null;
   fps: number;
   mbps: number;
   latencyMs: number | null;
@@ -32,8 +39,11 @@ export interface Snapshot {
 }
 
 const SETTINGS_KEY = 'rl_screen_settings';
-const FIRST_FRAME_TIMEOUT_MS = 5000;
+const FIRST_FRAME_TIMEOUT_MS = 6000;
+/** A player that has worked before gets this many fresh starts before it is given up on. */
+const MAX_RESTARTS = 3;
 const POINTER_SYNC_MS = 400;
+const TAPS = ['pointerup', 'touchend', 'click'] as const;
 
 function loadSettings(): Settings {
   const defaults: Settings = { pointerMode: 'trackpad', naturalScroll: true, video: 'auto' };
@@ -53,7 +63,10 @@ export class ScreenSession implements GestureTarget {
   private readonly listeners = new Set<() => void>();
   private connection: ScreenConnection | null = null;
   private renderer: Renderer | null = null;
+  /** Keeps the last picture up until its successor has something to show. */
+  private outgoing: Renderer | null = null;
   private failed = new Set<RendererKind>();
+  private restarts = 0;
   private streaming = false;
   private gestures: Gestures | null = null;
   private elements: StageElements | null = null;
@@ -72,7 +85,8 @@ export class ScreenSession implements GestureTarget {
 
   constructor() {
     this.snapshot = {
-      status: 'connecting', server: null, stats: null, renderer: null, hasFrame: false,
+      status: 'connecting', server: null, stats: null, renderer: null,
+      hasFrame: false, hasPicture: false, blocked: false, fallbackReason: null,
       fps: 0, mbps: 0, latencyMs: null, zoomed: false, rotated: false,
       control: false, audio: false, rightClickNext: false, settings: loadSettings(),
     };
@@ -116,6 +130,8 @@ export class ScreenSession implements GestureTarget {
       onAudio: (packet) => this.audio.push(packet),
     });
     document.addEventListener('visibilitychange', this.onVisibility);
+    // Which of these counts as a tap differs between browsers.
+    for (const type of TAPS) document.addEventListener(type, this.onTap, true);
     this.meterTimer = window.setInterval(() => {
       this.set({ fps: this.frames, mbps: (this.bytes * 8) / 1e6 });
       this.frames = this.bytes = 0;
@@ -124,6 +140,7 @@ export class ScreenSession implements GestureTarget {
 
   detach() {
     document.removeEventListener('visibilitychange', this.onVisibility);
+    for (const type of TAPS) document.removeEventListener(type, this.onTap, true);
     clearInterval(this.meterTimer);
     clearTimeout(this.pointerTimer);
     this.stopRenderer();
@@ -146,47 +163,92 @@ export class ScreenSession implements GestureTarget {
       .filter((kind) => !this.failed.has(kind));
     const kind = usable[0] ?? 'jpeg';
 
-    this.stopRenderer();
+    this.retireRenderer();
     const renderer = createRenderer(kind, {
       onFrame: () => {
+        if (this.renderer !== renderer) return;
         this.frames++;
+        if (this.snapshot.hasFrame && !this.snapshot.blocked) return;
         clearTimeout(this.firstFrameTimer);
-        if (!this.snapshot.hasFrame) this.set({ hasFrame: true });
+        this.dropOutgoing();
+        this.set({ hasFrame: true, hasPicture: true, blocked: false });
+        this.report(`playing ${kind} ${renderer.describe()}`.trim());
+      },
+      onBlocked: () => {
+        if (this.renderer !== renderer || this.snapshot.blocked) return;
+        clearTimeout(this.firstFrameTimer); // nothing is wrong with the player
+        this.report(`${kind} is waiting for a tap`);
+        this.set({ blocked: true });
       },
       onNeedKeyFrame: () => this.send({ t: 'keyframe' }),
       onFail: (reason) => { if (this.renderer === renderer) this.rendererFailed(reason); },
     });
     renderer.element.className = 'screen-picture';
     this.renderer = renderer;
-    this.elements?.surface.replaceChildren(renderer.element);
+    this.elements?.surface.prepend(renderer.element); // underneath the outgoing picture, if there is one
     this.streaming = true;
-    this.set({ renderer: kind, hasFrame: false });
+    this.set({ renderer: kind, hasFrame: false, blocked: false });
+    if (kind === 'jpeg' && settings.video !== 'jpeg' && !this.snapshot.fallbackReason) {
+      this.set({ fallbackReason: server.h264Available ? 'this browser has no H.264 player' : 'the PC cannot encode H.264' });
+      this.report(`using jpeg: ${this.snapshot.fallbackReason}`);
+    }
     this.send({ t: 'mode', mode: renderer.mode });
   }
 
   private rendererFailed(reason: string) {
     const kind = this.renderer?.kind;
     if (!kind || kind === 'jpeg') return;
-    console.warn(`${kind} playback failed, falling back:`, reason);
-    this.failed.add(kind);
+    this.report(`${kind} failed: ${reason}`);
+    if (!this.snapshot.hasFrame || ++this.restarts > MAX_RESTARTS) {
+      this.failed.add(kind);
+      this.set({ fallbackReason: reason });
+    }
     this.startStream();
   }
 
-  private stopRenderer() {
+  private report(text: string) {
+    console.info('Screen:', text);
+    this.send({ t: 'report', text });
+  }
+
+  /** Makes room for a new renderer without blanking the picture. */
+  private retireRenderer() {
     clearTimeout(this.firstFrameTimer);
     this.firstFrameTimer = 0;
-    this.renderer?.destroy();
+    const { renderer } = this;
     this.renderer = null;
     this.streaming = false;
+    if (!renderer) return;
+    if (this.snapshot.hasFrame) {
+      this.dropOutgoing();
+      this.outgoing = renderer;
+    } else {
+      renderer.element.remove();
+      renderer.destroy();
+    }
   }
+
+  private dropOutgoing() {
+    this.outgoing?.element.remove();
+    this.outgoing?.destroy();
+    this.outgoing = null;
+  }
+
+  private stopRenderer() {
+    this.retireRenderer();
+    this.dropOutgoing();
+    this.set({ hasFrame: false, hasPicture: false, blocked: false });
+  }
+
+  private onTap = () => { if (this.snapshot.blocked) this.renderer?.resume?.(); };
 
   private onVideo(packet: VideoPacket) {
     const renderer = this.renderer;
     if (!renderer || packet.jpeg !== (renderer.mode === 'jpeg')) return; // left over from before a switch
     this.bytes += packet.data.length;
-    if (!this.snapshot.hasFrame && !this.firstFrameTimer) {
+    if (!this.snapshot.hasFrame && !this.snapshot.blocked && !this.firstFrameTimer) {
       this.firstFrameTimer = window.setTimeout(
-        () => { if (this.renderer === renderer) this.rendererFailed('data arrived but nothing was shown'); },
+        () => { if (this.renderer === renderer) this.rendererFailed(`no picture after ${FIRST_FRAME_TIMEOUT_MS / 1000} s (${renderer.describe()})`); },
         FIRST_FRAME_TIMEOUT_MS);
     }
     this.view.setAspect(packet.width / packet.height);
@@ -210,7 +272,17 @@ export class ScreenSession implements GestureTarget {
   // ── Controls used by the UI ───────────────────────────────────────────────
 
   selectScreen(index: number) { this.view.reset(); this.send({ t: 'screen', index }); }
-  selectQuality(quality: Quality) { this.send({ t: 'quality', quality }); }
+  selectQuality(quality: Quality) {
+    this.send({ t: 'quality', quality });
+    if (this.failed.size) this.retryVideo(); // a phone may manage one size and not another
+  }
+
+  private retryVideo() {
+    this.failed.clear();
+    this.restarts = 0;
+    this.set({ fallbackReason: null });
+    this.startStream();
+  }
 
   setControl(control: boolean) {
     if (!control) this.gestures?.releaseAll();
@@ -228,10 +300,7 @@ export class ScreenSession implements GestureTarget {
     const settings = { ...this.snapshot.settings, ...change };
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
     this.set({ settings });
-    if (change.video) {
-      this.failed.clear(); // an explicit choice deserves a fresh attempt
-      this.startStream();
-    }
+    if (change.video) this.retryVideo(); // an explicit choice deserves a fresh attempt
   }
 
   async toggleAudio() {

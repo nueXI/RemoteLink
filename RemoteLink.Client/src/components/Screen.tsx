@@ -78,6 +78,7 @@ export default function Screen() {
 
   const placeholder =
     s.status === 'connecting' ? 'Connecting to the PC…' :
+    s.blocked ? 'Tap to start the picture' :
     !s.hasFrame ? 'Starting the picture…' : null;
 
   return (
@@ -89,7 +90,7 @@ export default function Screen() {
           <div className="surface" ref={surfaceRef} />
           <div className="remote-pointer" ref={pointerRef} data-state="hidden" />
         </div>
-        {placeholder && <p className="stage-note" role="status">{placeholder}</p>}
+        {placeholder && <p className="stage-note" role="status" data-over={s.blocked ? 'now' : s.hasPicture ? 'later' : undefined}>{placeholder}</p>}
       </div>
 
       {s.zoomed && (

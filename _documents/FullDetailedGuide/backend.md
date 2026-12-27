@@ -317,6 +317,7 @@ The first message must be `{"t":"auth","token":"..."}` and arrive within 10 seco
 |---|---|---|
 | `mode` | `mode`: `h264`, `jpeg`, `none` | Which video this viewer wants. `none` pauses it, e.g. for a hidden tab |
 | `keyframe` | | Asks for a picture that decoding can start from |
+| `report` | `text` | Writes a line to the log, e.g. why a phone can't play the video. Shortened, and limited to 30 per connection |
 | `screen` | `index` | Changes the display, for everyone |
 | `quality` | `quality`: `smooth`, `balanced`, `sharp` | Changes the quality, for everyone |
 | `audio` | `on` | PC sound on or off |
