@@ -18,6 +18,12 @@ const OFFICE = list('doc docx xls xlsx ppt pptx');
 
 const extension = (name: string) => /\.([^.]+)$/.exec(name)?.[1].toLowerCase() ?? '';
 
+/** "photo.final.jpg" is "photo.final" and ".jpg". */
+export function splitName(name: string): { stem: string; extension: string } {
+  const dot = name.lastIndexOf('.');
+  return dot < 0 ? { stem: name, extension: '' } : { stem: name.slice(0, dot), extension: name.slice(dot) };
+}
+
 export const kindOf = (name: string): FileKind =>
   KINDS.find(([, known]) => known.has(extension(name)))?.[0] ?? (TEXT.has(extension(name)) ? 'document' : 'file');
 

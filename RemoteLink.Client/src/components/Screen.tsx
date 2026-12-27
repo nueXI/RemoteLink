@@ -76,6 +76,7 @@ export default function Screen() {
     else session.send({ t: 'key', ...action });
   }
 
+  const thisPc = !!s.server?.thisPc;
   const placeholder =
     s.status === 'connecting' ? 'Connecting to the PC…' :
     s.blocked ? 'Tap to start the picture' :
@@ -105,7 +106,7 @@ export default function Screen() {
         <div className="dock" role="toolbar" aria-label="Screen controls">
           <div className="segmented dock-mode" role="group" aria-label="Mode">
             <button type="button" aria-pressed={!s.control} onClick={() => setControl(false)}><Icon name="eye" /><span>View</span></button>
-            <button type="button" aria-pressed={s.control} onClick={() => setControl(true)}><Icon name="pointer" /><span>Control</span></button>
+            <button type="button" aria-pressed={s.control} disabled={thisPc} title={thisPc ? 'Only from another device' : undefined} onClick={() => setControl(true)}><Icon name="pointer" /><span>Control</span></button>
           </div>
 
           <span className="dock-info" title="Frames per second and network delay">
@@ -114,6 +115,7 @@ export default function Screen() {
               {`${s.fps} fps${s.latencyMs === null ? '' : ` · ${Math.round(s.latencyMs)} ms`}`}
             </>}
             {s.control && captured && !isTouch && ' · typing goes to the PC'}
+            {thisPc && ' · This is the PC you’re watching, so it’s view only'}
           </span>
 
           <DockButton icon="keyboard" label="Keyboard" pressed={keyboard && s.control} disabled={!s.control} onClick={() => setKeyboard(!keyboard)} />
@@ -121,7 +123,7 @@ export default function Screen() {
             <DockButton icon="rightClick" label="Right-click with the next tap" pressed={s.rightClickNext} disabled={!s.control}
               onClick={() => session.setRightClickNext(!s.rightClickNext)} />
           )}
-          <DockButton icon={s.audio ? 'sound' : 'muted'} label={s.audio ? 'Mute PC sound' : 'Play PC sound'} pressed={s.audio} onClick={() => void session.toggleAudio()} />
+          <DockButton icon={s.audio ? 'sound' : 'muted'} label={thisPc ? 'PC sound only plays on another device' : s.audio ? 'Mute PC sound' : 'Play PC sound'} pressed={s.audio} disabled={thisPc} onClick={() => void session.toggleAudio()} />
           <DockButton icon={immersive ? 'shrink' : 'expand'} label={immersive ? 'Exit full screen' : 'Full screen'} onClick={() => void toggleImmersive()} />
           <DockButton icon="settings" label="Screen settings" pressed={settings} onClick={() => setSettings(!settings)} />
           {immersive && <DockButton icon="chevronDown" label="Hide controls" onClick={() => { setSettings(false); setDockHidden(true); }} />}

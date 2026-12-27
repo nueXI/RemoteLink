@@ -7,8 +7,14 @@ namespace RemoteLink.Api.Screens;
 public enum VideoMode { None, H264, Jpeg }
 
 /// <summary>One connected viewer: its preferences and its private send queue.</summary>
-public sealed class ScreenClient(WebSocket socket)
+public sealed class ScreenClient(WebSocket socket, bool isThisPc)
 {
+    /// <summary>
+    /// The viewer runs on the PC being shown. It may look, but controlling would fight over the one real pointer,
+    /// and playing the PC's sound would record itself.
+    /// </summary>
+    public bool IsThisPc { get; } = isThisPc;
+
     // About a third of a second at 30 fps. Beyond this the viewer is falling behind, not jittering.
     private const int MaxQueuedVideo = 10;
 

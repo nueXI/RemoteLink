@@ -16,7 +16,7 @@ public record ChatQuery(string? Text, string? Sender, DateOnly? From, DateOnly? 
 
 public record ChatHit(string Date, int Index, ChatLogEntry Entry);
 
-public sealed partial class ChatLogService(IOptions<RemoteLinkOptions> options)
+public sealed partial class ChatLogService(IOptions<RemoteLinkOptions> options, ILogger<ChatLogService> logger)
 {
     private readonly string _logPath = Path.GetFullPath(options.Value.ChatLogPath);
     private readonly SemaphoreSlim _lock = new(1, 1);
@@ -42,6 +42,32 @@ public sealed partial class ChatLogService(IOptions<RemoteLinkOptions> options)
         {
             _lock.Release();
         }
+    }
+
+    /// <summary>Points every message about a file at its new name.</summary>
+    public async Task RenameFileAsync(string oldName, string newName)
+    {
+        foreach (var date in GetDates().ToList())
+        {
+            var path = FilePath(date);
+            await _lock.WaitAsync();
+            try
+            {
+                var entries = await ReadFileAsync(path);
+                if (!entries.Any(IsAboutFile)) continue;
+                var updated = entries.Select(e => IsAboutFile(e) ? e with { File = newName } : e).ToList();
+                // Older days are only ever read otherwise, so never leave one half written.
+                await File.WriteAllTextAsync($"{path}.new", JsonSerializer.Serialize(updated, WriteOptions));
+                File.Move($"{path}.new", path, overwrite: true);
+            }
+            catch (Exception ex) when (ex is JsonException or IOException)
+            {
+                logger.LogWarning(ex, "Couldn't update the file name in the chat of {Date}", date);
+            }
+            finally { _lock.Release(); }
+        }
+
+        bool IsAboutFile(ChatLogEntry entry) => oldName.Equals(entry.File, StringComparison.OrdinalIgnoreCase);
     }
 
     public IEnumerable<string> GetDates()

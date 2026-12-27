@@ -4,6 +4,7 @@ import type { Quality } from '../screen/connection';
 import type { ScreenSession, Snapshot } from '../screen/session';
 import Icon from './Icon';
 import Option from './Option';
+import Select from './Select';
 
 const RENDERER_NAMES = { webcodecs: 'H.264, direct', mse: 'H.264, video player', jpeg: 'JPEG images' };
 
@@ -41,6 +42,9 @@ export default function ScreenSettings({ session, snapshot, onClose }: Props) {
 
   useEffect(() => { panelRef.current?.focus(); }, []);
 
+  /** Fingers do nothing to the PC from the PC itself. */
+  const controls = isTouch && !server?.thisPc;
+
   const about: Record<Row, string> = {
     display: 'Which of the PC’s displays to show. Changes it for everyone watching.',
     quality: server ? QUALITY_ABOUT[server.quality] : '',
@@ -63,19 +67,13 @@ export default function ScreenSettings({ session, snapshot, onClose }: Props) {
 
         <div className="options">
           {server && server.monitors.length > 1 && (
-            <label className="option" data-selected={row === 'display' || undefined} onFocus={() => setRow('display')} onPointerDown={() => setRow('display')}>
+            <div className="option" data-selected={row === 'display' || undefined} onFocus={() => setRow('display')} onPointerDown={() => setRow('display')}>
               <span className="option-label">Display</span>
-              <span className="option-select">
-                <select value={server.screen} onChange={(e) => session.selectScreen(Number(e.target.value))}>
-                  {server.monitors.map((m) => (
-                    <option key={m.index} value={m.index}>
-                      {`Display ${m.index + 1}${m.primary ? ' (main)' : ''}, ${m.width}×${m.height}`}
-                    </option>
-                  ))}
-                </select>
-                <Icon name="chevronDown" />
-              </span>
-            </label>
+              <Select label="Display" value={server.screen} onChange={(index) => session.selectScreen(index)}
+                choices={server.monitors.map((m) => ({
+                  value: m.index, label: `Display ${m.index + 1}${m.primary ? ' (main)' : ''}`, detail: `${m.width}×${m.height}`,
+                }))} />
+            </div>
           )}
           {server && (
             <Option<Quality> selected={row === 'quality'} onSelect={() => setRow('quality')} label="Picture" value={server.quality} onChange={(quality) => session.selectQuality(quality)}
@@ -83,22 +81,24 @@ export default function ScreenSettings({ session, snapshot, onClose }: Props) {
           )}
           <Option selected={row === 'video'} onSelect={() => setRow('video')} label="Video" value={settings.video} onChange={(video) => session.update({ video })}
             choices={[['auto', 'Automatic'], ['jpeg', 'JPEG']]} />
-          {isTouch && (
+          {controls && (
             <>
               <Option selected={row === 'pointer'} onSelect={() => setRow('pointer')} label="Touch" value={settings.pointerMode} onChange={(pointerMode) => session.update({ pointerMode })}
                 choices={[['trackpad', 'Trackpad'], ['touch', 'Touchscreen']]} />
               <Option selected={row === 'scroll'} onSelect={() => setRow('scroll')} label="Scrolling" value={settings.naturalScroll ? 'natural' : 'reversed'}
                 onChange={(value) => session.update({ naturalScroll: value === 'natural' })}
                 choices={[['natural', 'With fingers'], ['reversed', 'Reversed']]} />
-              <Option selected={row === 'rotate'} onSelect={() => setRow('rotate')} label="Sideways" value={snapshot.rotated ? 'on' : 'off'} onChange={(value) => session.setRotated(value === 'on')}
-                choices={[['off', 'Off'], ['on', 'On']]} />
             </>
+          )}
+          {isTouch && (
+            <Option selected={row === 'rotate'} onSelect={() => setRow('rotate')} label="Sideways" value={snapshot.rotated ? 'on' : 'off'} onChange={(value) => session.setRotated(value === 'on')}
+              choices={[['off', 'Off'], ['on', 'On']]} />
           )}
         </div>
 
         <p className="option-about" aria-live="polite">{about[row]}</p>
 
-        {isTouch && (
+        {controls && (
           <dl className="gesture-help">
             {(settings.pointerMode === 'trackpad' ? TRACKPAD_HELP : TOUCH_HELP).map(([gesture, effect]) => (
               <div key={gesture}><dt>{gesture}</dt><dd>{effect}</dd></div>

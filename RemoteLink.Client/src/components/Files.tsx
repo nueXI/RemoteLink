@@ -7,7 +7,9 @@ import { matchesAll, searchTerms } from '../lib/highlight';
 import ConfirmButton from './ConfirmButton';
 import Highlight from './Highlight';
 import Icon from './Icon';
+import RenameForm from './RenameForm';
 import SearchBox from './SearchBox';
+import Select from './Select';
 import Thumb from './Thumb';
 import Viewer from './Viewer';
 
@@ -28,6 +30,7 @@ export default function Files({ active, pickRef }: { active: boolean; pickRef: R
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [selectedName, setSelectedName] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [query, setQuery] = useState('');
@@ -105,6 +108,13 @@ export default function Files({ active, pickRef }: { active: boolean; pickRef: R
     }
   }
 
+  function renamed(from: string, to: string) {
+    setFiles((current) => current?.map((f) => (f.name === from ? { ...f, name: to } : f)) ?? null);
+    setSelectedName(to);
+    setRenaming(null);
+    void refresh();
+  }
+
   function onDrop(e: DragEvent) {
     e.preventDefault();
     setDragOver(false);
@@ -145,12 +155,8 @@ export default function Files({ active, pickRef }: { active: boolean; pickRef: R
       {!!files?.length && (
         <div className="file-tools">
           <SearchBox label="Search files" value={query} onChange={setQuery} />
-          <span className="option-select">
-            <select aria-label="Sort" value={sort} onChange={(e) => changeSort(e.target.value as Sort)}>
-              {Object.entries(SORTS).map(([id, [label]]) => <option key={id} value={id}>{label}</option>)}
-            </select>
-            <Icon name="chevronDown" />
-          </span>
+          <Select label="Sort" value={sort} onChange={changeSort}
+            choices={(Object.keys(SORTS) as Sort[]).map((id) => ({ value: id, label: SORTS[id][0] }))} />
           <div className="kinds" role="group" aria-label="Kind of file">
             <button type="button" aria-pressed={kind === 'all'} onClick={() => setWantedKind('all')}>All <span>{files.length}</span></button>
             {(Object.keys(KIND_LABELS) as FileKind[]).filter((k) => counts.has(k)).map((k) => (
@@ -177,9 +183,10 @@ export default function Files({ active, pickRef }: { active: boolean; pickRef: R
                 onClick={() => { setSelectedName(file.name); if (isTouch && wasSelected.current) setViewing(file.name); }}
                 onFocus={() => setSelectedName(file.name)}
                 onDoubleClick={() => setViewing(file.name)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setViewing(file.name); } }}>
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setViewing(file.name); } if (e.key === 'F2') { e.preventDefault(); setRenaming(file.name); } }}>
                 <span className="file-icon"><Thumb file={file} /></span>
                 <span className="file-name"><Highlight text={file.name} terms={terms} /></span>
+                <span className="file-date">{formatDate(file.modified)}</span>
                 <span className="file-size">{formatSize(file.size)}</span>
               </button>
             </li>
@@ -190,7 +197,14 @@ export default function Files({ active, pickRef }: { active: boolean; pickRef: R
           <aside className="item" aria-label="Selected file">
             <button type="button" className="item-art" aria-label={`Open ${selected.name}`} onClick={() => setViewing(selected.name)}><Thumb file={selected} size={960} /></button>
             <div className="item-text">
-              <h2>{selected.name}</h2>
+              {renaming === selected.name ? (
+                <RenameForm key={selected.name} name={selected.name} onCancel={() => setRenaming(null)} onRenamed={(name) => renamed(selected.name, name)} />
+              ) : (
+                <div className="item-name">
+                  <h2>{selected.name}</h2>
+                  <button type="button" className="btn btn-icon btn-quiet" aria-label="Rename" title={isTouch ? 'Rename' : 'Rename (F2)'} onClick={() => setRenaming(selected.name)}><Icon name="edit" /></button>
+                </div>
+              )}
               <p>{formatSize(selected.size)} · {formatDate(selected.modified)}</p>
             </div>
             <div className="item-actions">

@@ -4,6 +4,7 @@ import Icon from './Icon';
 
 export default function Login() {
   const [password, setPassword] = useState('');
+  const [visible, setVisible] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -22,10 +23,14 @@ export default function Login() {
       <form className="login-form" onSubmit={submit}>
         <h1><Icon name="link" />RemoteLink</h1>
         <label className="nameplate" htmlFor="password">Password</label>
-        <input
-          id="password" type="password" autoComplete="current-password" autoFocus
-          value={password} onChange={(e) => setPassword(e.target.value)}
-        />
+        <div className="password">
+          <input
+            id="password" type={visible ? 'text' : 'password'} autoComplete="current-password" autoCapitalize="off" spellCheck={false} autoFocus
+            value={password} onChange={(e) => setPassword(e.target.value)}
+          />
+          <button type="button" className="btn btn-icon btn-quiet" aria-label="Show password" title="Show password" aria-pressed={visible}
+            onClick={() => setVisible(!visible)}><Icon name="eye" /></button>
+        </div>
         {error && <p className="error" role="alert">{error}</p>}
         <button type="submit" className="btn btn-primary" disabled={loading || !password}>
           {loading ? 'Connecting…' : 'Connect'}

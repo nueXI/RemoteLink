@@ -39,6 +39,8 @@ export function useChat() {
 
     connection.on('ReceiveMessage', (sender: string, message: string, timestamp: string, file?: string | null) =>
       setMessages((current) => [...current, { sender, message, timestamp, file }]));
+    connection.on('FileRenamed', (from: string, to: string) =>
+      setMessages((current) => current.map((m) => (m.file === from ? { ...m, file: to } : m))));
     connection.onreconnecting(() => setStatus('connecting'));
     connection.onreconnected(() => { setStatus('connected'); void sync(); });
     start();

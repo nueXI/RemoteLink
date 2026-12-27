@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios';
 import client from './client';
 import { getToken } from './auth';
 
@@ -46,6 +47,17 @@ export async function uploadFiles(
 export function downloadUrl(fileName: string): string {
   const token = getToken();
   return `/api/files/download/${encodeURIComponent(fileName)}?token=${encodeURIComponent(token ?? '')}`;
+}
+
+/** `stem` is the new name without its extension. */
+export async function renameFile(fileName: string, stem: string): Promise<{ name: string } | { problem: 'invalid' | 'taken' | 'in-use' | 'failed' }> {
+  try {
+    const { data } = await client.patch<{ name: string }>(`/api/files/${encodeURIComponent(fileName)}`, { name: stem });
+    return data;
+  } catch (error) {
+    const reason = isAxiosError(error) ? error.response?.data : null;
+    return { problem: reason === 'invalid' || reason === 'taken' || reason === 'in-use' ? reason : 'failed' };
+  }
 }
 
 export async function deleteFile(fileName: string): Promise<void> {

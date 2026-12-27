@@ -6,6 +6,7 @@ import Files from './components/Files';
 import Icon, { type IconName } from './components/Icon';
 import Login from './components/Login';
 import MainMenu from './components/MainMenu';
+import PreferencesDialog from './components/PreferencesDialog';
 import Screen from './components/Screen';
 import { isPhone } from './lib/device';
 import { useAppHeight } from './lib/useAppHeight';
@@ -35,6 +36,7 @@ function Main() {
   const page = pageOf(hash);
   const chat = useChat();
   const [seen, setSeen] = useState<number | null>(null);
+  const [options, setOptions] = useState(false);
   const pickFiles = useRef<() => void>(null);
   const me = isPhone ? 'Phone' : 'PC';
 
@@ -67,17 +69,19 @@ function Main() {
               <span className="pocket-label">{label}</span>
             </a>
           ))}
+          <button type="button" className="nav-options" aria-label="Options" title="Options" onClick={() => setOptions(true)}><Icon name="gear" /></button>
         </nav>
       )}
 
       <main className="main">
-        {page === 'menu' && <div className="page"><MainMenu connected={chat.status === 'connected'} unread={unread} onSendFiles={sendFiles} /></div>}
+        {page === 'menu' && <div className="page"><MainMenu connected={chat.status === 'connected'} unread={unread} onSendFiles={sendFiles} onOptions={() => setOptions(true)} /></div>}
         {/* Chat drafts and running uploads survive switching pages. The screen stream should not. */}
         <div className="page" hidden={page !== 'chat'}><Chat me={me} chat={chat} active={page === 'chat'} /></div>
         <div className="page" hidden={page !== 'files'}><Files active={page === 'files'} pickRef={pickFiles} /></div>
         {page === 'days' && <div className="page"><ChatHistory me={me} route={hash.slice('#days'.length)} /></div>}
         {page === 'screen' && <div className="page"><Screen /></div>}
       </main>
+      {options && <PreferencesDialog onClose={() => setOptions(false)} />}
     </div>
   );
 }

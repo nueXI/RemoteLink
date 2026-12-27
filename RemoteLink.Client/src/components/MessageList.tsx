@@ -54,7 +54,7 @@ function Message({ message, own, terms, focused, onOpen }: MessageProps) {
 
   return (
     <li className={own ? 'message own' : 'message'} data-focused={focused || undefined}>
-      <div className="bubble" onClick={onBubbleClick}>
+      <div className="bubble" data-clicks={!!message.message || undefined} onClick={onBubbleClick}>
         <span className="nameplate">{own ? 'You' : message.sender}</span>
         <div className="bubble-text">
           {message.file && <Attachment name={message.file} terms={terms} onOpen={() => onOpen(message.file!)} />}

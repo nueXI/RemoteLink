@@ -120,6 +120,7 @@ export class ScreenSession implements GestureTarget {
       },
       onState: (server) => {
         this.set({ server });
+        if (server.thisPc && this.snapshot.control) this.setControl(false);
         if (this.streaming) return;
         this.startStream();
         if (this.snapshot.audio) this.send({ t: 'audio', on: true });
@@ -285,6 +286,7 @@ export class ScreenSession implements GestureTarget {
   }
 
   setControl(control: boolean) {
+    if (control && this.snapshot.server?.thisPc) return;
     if (!control) this.gestures?.releaseAll();
     this.set({ control, rightClickNext: false });
   }

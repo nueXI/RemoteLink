@@ -6,6 +6,7 @@ import {
 import { moveWithArrows } from '../lib/arrowKeys';
 import { searchTerms, snippet } from '../lib/highlight';
 import ConfirmButton from './ConfirmButton';
+import DateRange from './DateRange';
 import Highlight from './Highlight';
 import Icon from './Icon';
 import MessageList from './MessageList';
@@ -95,6 +96,7 @@ export default function ChatHistory({ me, route }: { me: string; route: string }
     setText(''); setSender('all'); setType('all'); setWhen('any'); setFrom(''); setTo('');
   }
 
+  const marked = useMemo(() => days?.filter((d) => d.count).map((d) => d.date) ?? [], [days]);
   const opened = date && log?.date === date ? log : null;
 
   return (
@@ -126,12 +128,9 @@ export default function ChatHistory({ me, route }: { me: string; route: string }
           <Option<Type> label="Show" value={type} onChange={setType} choices={[['all', 'All'], ['links', 'Links'], ['files', 'Files'], ['long', 'Multi-line']]} />
           <Option<When> label="When" value={when} onChange={setWhen} choices={[['any', 'Any'], ['7', '7 days'], ['30', '30 days'], ['custom', 'Dates']]} />
           {when === 'custom' && (
-            <div className="option date-range">
-              <label>First day<input type="date" value={from} max={to || today()} onChange={(e) => setFrom(e.target.value)} /></label>
-              <label>Last day<input type="date" value={to} min={from} max={today()} onChange={(e) => setTo(e.target.value)} /></label>
-            </div>
+            <DateRange from={from} to={to} onChange={(first, last) => { setFrom(first); setTo(last); }} marked={marked} />
           )}
-          <button type="button" className="btn" disabled={!searching} onClick={clear}>Clear all</button>
+          {searching && <button type="button" className="btn" onClick={clear}><Icon name="close" />Clear search and filters</button>}
         </aside>
 
         {searching ? <Results key={key} filter={filter} terms={terms} me={me} onOpen={open} /> : (
@@ -145,7 +144,7 @@ export default function ChatHistory({ me, route }: { me: string; route: string }
                     <span className="day-preview">{day.preview}</span>
                   </span>
                   <span className="day-count">
-                    <span>{count(day.count, 'message')}</span>
+                    <span>{day.count ? count(day.count, 'message') : 'No messages'}</span>
                     {day.files > 0 && <span>{count(day.files, 'file')}</span>}
                   </span>
                 </button>

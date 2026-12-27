@@ -6,6 +6,8 @@ export type VideoMode = 'none' | 'h264' | 'jpeg';
 export type ConnectionStatus = 'connecting' | 'connected' | 'unauthorized';
 
 export interface ServerState {
+  /** This browser runs on the PC being shown, so there is nothing to control or play from here. */
+  thisPc: boolean;
   screen: number;
   quality: Quality;
   h264Available: boolean;

@@ -16,9 +16,9 @@ const ENTRIES: Entry[] = [
   { id: 'exit', label: 'Sign out', emblem: 'exit', about: 'Leave RemoteLink on this device.' },
 ];
 
-interface Props { connected: boolean; unread: number; onSendFiles: () => void }
+interface Props { connected: boolean; unread: number; onSendFiles: () => void; onOptions: () => void }
 
-export default function MainMenu({ connected, unread, onSendFiles }: Props) {
+export default function MainMenu({ connected, unread, onSendFiles, onOptions }: Props) {
   const [selected, setSelected] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -30,6 +30,7 @@ export default function MainMenu({ connected, unread, onSendFiles }: Props) {
       <header className="menu-head">
         <h1><Icon name="link" />RemoteLink</h1>
         <span className="status" data-status={connected ? 'connected' : 'connecting'}>{connected ? 'Connected' : 'Connecting…'}</span>
+        <button type="button" className="btn btn-icon" aria-label="Options" title="Options" onClick={onOptions}><Icon name="gear" /></button>
       </header>
 
       <ul className="tiles" ref={listRef} onKeyDown={moveWithArrows}>

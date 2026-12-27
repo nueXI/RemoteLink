@@ -176,7 +176,7 @@ This endpoint is the only one excluded from the auth middleware, so it is always
 
 ---
 
-### `FilesController` — `GET|POST|DELETE /api/files`
+### `FilesController` — `GET|POST|PATCH|DELETE /api/files`
 
 All endpoints require authentication.
 
@@ -204,6 +204,20 @@ Returns the names the files were saved under: `{ "uploaded": ["photo (2).jpg"] }
 Returns the file as `application/octet-stream` with `Content-Disposition: attachment`. Supports ranges, so an interrupted download can resume. Returns 404 if the file doesn't exist.
 
 Since this is a download link (`<a href="..." download>`), it cannot send a Bearer header. Authentication is handled via `?token=<password>` in the URL instead.
+
+#### `PATCH /api/files/{fileName}`
+
+Renames a file. The body is `{ "name": "new name" }`, **without** the extension: `FileStore.Rename` always keeps the one the file has, and drops it if it was typed anyway.
+
+| Answer | Meaning |
+|---|---|
+| `200` `{ "name": "new name.jpg" }` | Renamed |
+| `400` `invalid` | Empty, too long, or a name Windows doesn't allow (`a/b`, `CON`) |
+| `404` | No such file |
+| `409` `taken` | Another file has that name |
+| `409` `in-use` | Open in another program |
+
+Chat messages refer to files by name, so `ChatLogService.RenameFileAsync` updates the logs, and `FileRenamed` tells open pages.
 
 #### `DELETE /api/files/{fileName}`
 
@@ -303,6 +317,8 @@ Broadcasting back to the sender (instead of all-except-sender) is intentional: t
 
 **Client event to listen for:** `"ReceiveMessage"` — `(sender: string, message: string, timestamp: string, file: string | null)`
 
+`FilesController` also sends `"FileRenamed"` — `(oldName: string, newName: string)` through the same hub.
+
 ---
 
 ## Screen socket — `/ws/screen` (`Screens/`)
@@ -331,9 +347,11 @@ The first message must be `{"t":"auth","token":"..."}` and arrive within 10 seco
 
 Buttons still held when a viewer disconnects are released, so a lost connection can't leave the PC mid-drag.
 
+A viewer whose address is this PC (`ScreenClient.IsThisPc`) may only watch: `audio` and every command from `move` down are ignored.
+
 ### Messages from the server
 
-- `{"t":"state", ...}` — displays, selected display, quality, `h264Available`. Sent on connect and after every change.
+- `{"t":"state", ...}` — displays, selected display, quality, `h264Available`, and `thisPc` for a viewer on the PC itself. Sent on connect and after every change.
 - Capture method, encoder and timings, once a second.
 - Binary packets: a 16-byte header, then the data. The layout is documented in `FramePacket.cs` and mirrored in the client's `screen/connection.ts`; change both together.
 
@@ -398,6 +416,10 @@ The file date uses `DateTime.Now` (local time / MYT) for the filename, but the `
 #### `GetDates()`
 
 Scans the log directory for files matching `????-??-??.json`, extracts the date from the filename, and returns them newest-first. Returns an empty array if the directory doesn't exist yet.
+
+#### `RenameFileAsync(oldName, newName)`
+
+Points messages about a file at its new name. Only days that mention it are rewritten, through a temporary file, and a damaged day is skipped.
 
 #### JSON serialization
 

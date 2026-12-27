@@ -4,12 +4,13 @@ A local-network web tool for PC↔phone file transfer, real-time messaging, and 
 
 ## Features
 
-- **File transfer** — upload from phone to PC, download from PC to phone, with search, sorting and filters by kind
+- **File transfer** — upload from phone to PC, download from PC to phone, with search, sorting, filters by kind and renaming (the extension stays as it is)
 - **Previews** — thumbnails, and a full-window viewer for pictures, video, music, PDF, text, code, CSV and zip contents
 - **Real-time chat** — bidirectional messaging via SignalR with persistent daily chat logs; keeps line breaks, tap a message to copy it, attach, paste or drop files
 - **Chat search** — find in today's chat, or search every day by words, sender, date, links, files or multi-line messages
 - **Screen viewing & control** — live H.264 stream of any connected display, with touch, mouse and keyboard control and optional PC sound
-- **Any screen size** — phone (upright and sideways), tablet and desktop layouts, light and dark
+- **Any screen size** — phone (upright and sideways), tablet and desktop layouts
+- **Options** — light, dark or automatic theme, and click sounds on or off, for each device (the gear button)
 - **Simple auth** — single password configured in `appsettings.json`
 - **Auto-start** — runs via Windows Task Scheduler on login
 
@@ -30,7 +31,9 @@ Turn on **Control** in the bar under the picture. Until then the picture can onl
 
 The bar also has a right-click-next button, the phone keyboard (with Ctrl, Alt, Shift, Win and other special keys), PC sound, full screen, and **Screen settings**: display, picture quality, video format, trackpad or touchscreen, and scroll direction.
 
-On a PC, click the picture and use your mouse and keyboard as usual.
+On another PC, click the picture and use your mouse and keyboard as usual.
+
+A browser on the PC being shown is view only: Control and PC sound are turned off there, because they would act on the same pointer and record their own sound.
 
 In chat, Enter sends on a PC and Shift+Enter starts a new line. On a phone, Enter starts a new line and the send button sends.
 

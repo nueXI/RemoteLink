@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -39,7 +40,7 @@ public sealed class ScreenSocket(
                 await socket.CloseAsync(WebSocketCloseStatus.PolicyViolation, "unauthorized", cts.Token);
                 return;
             }
-            await ServeAsync(socket, cts, Clean(context.Request.Headers.UserAgent.ToString()));
+            await ServeAsync(socket, cts, IsThisPc(context.Connection), Clean(context.Request.Headers.UserAgent.ToString()));
         }
         catch (Exception ex) when (ex is WebSocketException or OperationCanceledException)
         {
@@ -57,12 +58,12 @@ public sealed class ScreenSocket(
             && accessToken.IsValid(Text(root, "token"));
     }
 
-    private async Task ServeAsync(WebSocket socket, CancellationTokenSource cts, string browser)
+    private async Task ServeAsync(WebSocket socket, CancellationTokenSource cts, bool isThisPc, string browser)
     {
         int  id      = Interlocked.Increment(ref _lastViewer), reports = 0;
         long started = Environment.TickCount64;
         logger.LogInformation("Viewer {Id} connected: {Browser}", id, browser);
-        var client      = new ScreenClient(socket);
+        var client      = new ScreenClient(socket, isThisPc);
         var heldButtons = new HashSet<int>();
         sessions.Add(client);
         var sender = client.RunSenderAsync(cts.Token);
@@ -102,7 +103,9 @@ public sealed class ScreenSocket(
 
     private void Execute(ScreenClient client, JsonElement m, HashSet<int> heldButtons)
     {
-        switch (Text(m, "t"))
+        var type = Text(m, "t");
+        if (client.IsThisPc && type is "audio" or "move" or "button" or "click" or "wheel" or "text" or "key") return;
+        switch (type)
         {
             case "mode":
                 sessions.SetMode(client, Text(m, "mode") switch
@@ -155,6 +158,10 @@ public sealed class ScreenSocket(
 
     private void Move(JsonElement m) =>
         input.MoveMouse(m.GetProperty("x").GetDouble(), m.GetProperty("y").GetDouble(), sessions.CurrentScreen.Bounds);
+
+    /// <summary>True for a browser on this PC, whether it used localhost or one of the PC's own addresses.</summary>
+    private static bool IsThisPc(ConnectionInfo connection) =>
+        connection.RemoteIpAddress is { } remote && (IPAddress.IsLoopback(remote) || remote.Equals(connection.LocalIpAddress));
 
     /// <summary>Makes text from a viewer safe to put on one line of the log.</summary>
     private static string Clean(string? text) =>

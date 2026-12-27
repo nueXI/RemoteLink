@@ -32,7 +32,7 @@ public sealed class ScreenSessions(H264Encoder h264)
     public void Add(ScreenClient client)
     {
         _clients.TryAdd(client, 0);
-        client.SendJson(State());
+        client.SendJson(State(client));
         UpdateWatched();
     }
 
@@ -67,11 +67,15 @@ public sealed class ScreenSessions(H264Encoder h264)
         foreach (var client in Clients) client.SendJson(message);
     }
 
-    private void BroadcastState() => BroadcastJson(State());
+    private void BroadcastState()
+    {
+        foreach (var client in Clients) client.SendJson(State(client));
+    }
 
-    private object State() => new
+    private object State(ScreenClient client) => new
     {
         t             = "state",
+        thisPc        = client.IsThisPc,
         screen        = _screenIndex,
         quality       = _quality.Name,
         h264Available = h264.IsAvailable,

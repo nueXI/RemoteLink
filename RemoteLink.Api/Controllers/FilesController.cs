@@ -1,15 +1,18 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
 using RemoteLink.Api.Filters;
+using RemoteLink.Api.Hubs;
 using RemoteLink.Api.Services;
 
 namespace RemoteLink.Api.Controllers;
 
 [ApiController]
 [Route("api/files")]
-public sealed class FilesController(FileStore store, PreviewService previews) : ControllerBase
+public sealed class FilesController(
+    FileStore store, PreviewService previews, ChatLogService chatLogs, IHubContext<ChatHub> chat) : ControllerBase
 {
     [HttpGet]
     public IActionResult List()
@@ -75,6 +78,32 @@ public sealed class FilesController(FileStore store, PreviewService previews) : 
     {
         if (store.Find(fileName) is not { } file) return NotFound();
         return PhysicalFile(file.FullName, "application/octet-stream", file.Name, enableRangeProcessing: true);
+    }
+
+    /// <param name="Name">The new name without its extension, which stays as it is.</param>
+    public sealed record RenameRequest(string Name);
+
+    [HttpPatch("{fileName}")]
+    public async Task<IActionResult> Rename(string fileName, RenameRequest request)
+    {
+        if (store.Find(fileName) is not { } found) return NotFound();
+        // Windows ignores case when it looks a file up, so the address may not spell it the way the folder does.
+        var file    = new FileInfo(Directory.GetFiles(store.Root, found.Name).FirstOrDefault() ?? found.FullName);
+        var oldName = file.Name;
+
+        RenameResult result;
+        FileInfo? renamed;
+        try { (result, renamed) = store.Rename(file, request.Name); }
+        catch (IOException) { return Conflict("in-use"); }
+        catch (UnauthorizedAccessException) { return Conflict("in-use"); }
+        if (result == RenameResult.Invalid) return BadRequest("invalid");
+        if (result == RenameResult.Taken) return Conflict("taken");
+
+        previews.Forget(file);
+        // Messages point at files by name, so they have to follow.
+        await chatLogs.RenameFileAsync(oldName, renamed!.Name);
+        await chat.Clients.All.SendAsync("FileRenamed", oldName, renamed.Name);
+        return Ok(new { renamed.Name });
     }
 
     [HttpDelete("{fileName}")]

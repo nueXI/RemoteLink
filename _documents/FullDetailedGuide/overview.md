@@ -75,7 +75,7 @@ All traffic goes through a single port (default `5120`). Kestrel handles:
 - `GET /` → serves `wwwroot/index.html` (the React SPA)
 - `GET /assets/*` → static JS/CSS bundles
 - `POST /api/auth/login` → unauthenticated, returns token
-- `GET|POST|DELETE /api/*` → requires Bearer token
+- `GET|POST|PATCH|DELETE /api/*` → requires Bearer token
 - `WS /hubs/chat` → SignalR chat hub, requires the token
 - `WS /ws/screen` → screen video, sound and remote control; the first message must carry the token
 
@@ -134,8 +134,11 @@ RemoteLink/
     │   ├── api/                      ← auth, client, chat, files, previews
     │   ├── components/               ← Login, MainMenu, Chat, ChatHistory, MessageList, Files,
     │   │                               Viewer, ImageView, DocumentViews, Thumb, Screen, ScreenSettings,
-    │   │                               ScreenKeyboard, Option, SearchBox, Highlight, Icon, Emblem, ConfirmButton
-    │   ├── lib/                      ← arrowKeys, clipboard, device, fileKinds, highlight, table, useAppHeight, useChat
+    │   │                               ScreenKeyboard, Option, SearchBox, Highlight, Icon, Emblem, ConfirmButton,
+    │   │                               Popup, Select, DateRange, RenameForm, PreferencesDialog
+    │   ├── lib/                      ← arrowKeys, clickSound, clipboard, device, fileKinds, highlight, preferences, table,
+    │   │                               useAppHeight, useChat
+    │   ├── assets/                   ← button.wav, the click sound
     │   ├── screen/                   ← session, connection, renderers, h264, audio, view, gestures, keys
     │   ├── App.tsx
     │   ├── main.tsx

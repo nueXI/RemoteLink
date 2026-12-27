@@ -90,6 +90,7 @@ An Axios instance with a request interceptor that automatically injects `Authori
 listFiles()                  → Promise<RemoteFile[]>   // GET /api/files
 uploadFiles(files)           → Promise<string[]>        // POST /api/files/upload; the names they were saved under
 downloadUrl(fileName)        → string                   // /api/files/download/{name}?token=...
+renameFile(fileName, stem)   → Promise<{name} | {problem}> // PATCH /api/files/{name}; stem has no extension
 deleteFile(fileName)         → Promise<void>            // DELETE /api/files/{name}
 ```
 
@@ -131,6 +132,16 @@ An even grid of tiles: Chat, Files, Screen, Send files, History, Sign out. The s
 
 `lib/arrowKeys.ts` moves the selection with the arrow keys, here and in the file and day lists. It looks for elements marked `data-stop`.
 
+### Options (`PreferencesDialog.tsx`, `lib/preferences.ts`)
+
+The gear button sets the theme (automatic, light, dark) and click sounds, kept per device in `localStorage` under `rl_preferences`.
+
+`lib/clickSound.ts` plays `assets/button.wav` through Web Audio, from one `click` listener on the document. Anything that is a button, link, field or `role="option"` makes the sound by itself; add `data-clicks` to other elements that react to a press. Presses on the PC's picture are silent.
+
+### Popups (`Popup.tsx`, `Select.tsx`, `DateRange.tsx`)
+
+`Popup` is a panel attached to a button, built on the browser's popover API, so it sits above dialogs and full screen. `Select` is the app's dropdown (arrows, Home, End, typing to jump, Enter, Escape). `DateRange` picks a first and last day in one calendar, made with [react-day-picker](https://daypicker.dev); days with messages have a dot. Its `.rdp-*` styles are our own.
+
 ---
 
 ## Chat
@@ -157,11 +168,13 @@ An even grid of tiles: Chat, Files, Screen, Send files, History, Sign out. The s
 
 ## Files (`Files.tsx`)
 
-A list or grid on one side and the selected file on the other, with its full name, size, date, Open, Download and Delete. On a phone the selected file is shown below the list. Double-clicking a file, pressing Enter on it, or tapping the selected one again opens the viewer.
+A list or grid on one side and the selected file on the other, with its full name, size, date, Open, Rename, Download and Delete. On a phone the selected file is shown below the list. Double-clicking a file, pressing Enter on it, or tapping the selected one again opens the viewer.
 
 Above the list are search, sorting and a button for each kind of file there is. `lib/fileKinds.ts` decides the kind, and how a file can be previewed.
 
 Deleting takes two taps (`ConfirmButton`): the first turns the button into "Delete?". Files can also be dropped onto the page.
+
+The pencil or F2 edits the name in place (`RenameForm.tsx`). The extension is shown next to the box and can't be changed.
 
 ### Thumbnails (`Thumb.tsx`)
 
@@ -212,6 +225,7 @@ In order of preference: `webcodecs` (HTTPS or localhost), `mse` (H.264 in a `<vi
 - The pointer is also drawn locally while it moves, because the one in the video lags by a round trip.
 - Pointer moves are sent at most once per displayed frame.
 - Zooming and panning only change the local view.
+- When the server says the viewer is on the PC itself (`thisPc`), Control and PC sound are disabled. The server ignores them as well.
 
 ### Keyboard
 
@@ -231,12 +245,13 @@ Trackpad or touchscreen, scroll direction and video format are kept in `localSto
 
 ## Styling (`index.css`)
 
-Plain CSS with custom properties, styled after the menus of Pokémon Sword and Shield. All shapes and icons are our own; no game artwork is used.
+Plain CSS with custom properties, styled after the menus of Pokémon Sword and Shield. All shapes and icons are our own; no game artwork is used. The click sound (`assets/button.wav`) does come from the games.
 
 - **Colour:** each page has its own (`--pop`, `--ground`, `--band`, set by `data-page` on `.app`). Text and highlights use `--ink` and `--paper`.
 - **Selection:** whatever is selected swaps ink and paper, so it is always the strongest thing on the page.
 - **Slants:** title plates, page tabs and name plates are cut with `clip-path`. Backgrounds use slanted gradient bands.
-- Light and dark follow the device, through `light-dark()`. The controls next to the PC's picture stay black in both.
+- Light and dark follow the device, or `data-theme` on `<html>` when Options says otherwise. Colours are `light-dark()` pairs. Only change `color-scheme` in the stylesheet: the build rewrites the pairs for older browsers and doesn't see one set from code.
+- Text boxes have a little more padding below than above, because letters sit low in their line. The controls next to the PC's picture stay black in both.
 
 | Window | Page tabs |
 |---|---|
