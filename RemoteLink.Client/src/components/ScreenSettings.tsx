@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { isTouch } from '../lib/device';
+import { playSound } from '../lib/sounds';
 import type { Quality } from '../screen/connection';
 import type { ScreenSession, Snapshot } from '../screen/session';
 import Icon from './Icon';
@@ -45,6 +46,12 @@ export default function ScreenSettings({ session, snapshot, onClose }: Props) {
   /** Fingers do nothing to the PC from the PC itself. */
   const controls = isTouch && !server?.thisPc;
 
+  /** Pressing the choice that is already made may still do something, but saves nothing. */
+  function save<T>(before: T, after: T, apply: () => void) {
+    apply();
+    if (before !== after) playSound('saved');
+  }
+
   const about: Record<Row, string> = {
     display: 'Which of the PC’s displays to show. Changes it for everyone watching.',
     quality: server ? QUALITY_ABOUT[server.quality] : '',
@@ -69,29 +76,29 @@ export default function ScreenSettings({ session, snapshot, onClose }: Props) {
           {server && server.monitors.length > 1 && (
             <div className="option" data-selected={row === 'display' || undefined} onFocus={() => setRow('display')} onPointerDown={() => setRow('display')}>
               <span className="option-label">Display</span>
-              <Select label="Display" value={server.screen} onChange={(index) => session.selectScreen(index)}
+              <Select label="Display" value={server.screen} onChange={(index) => save(server.screen, index, () => session.selectScreen(index))}
                 choices={server.monitors.map((m) => ({
                   value: m.index, label: `Display ${m.index + 1}${m.primary ? ' (main)' : ''}`, detail: `${m.width}×${m.height}`,
                 }))} />
             </div>
           )}
           {server && (
-            <Option<Quality> selected={row === 'quality'} onSelect={() => setRow('quality')} label="Picture" value={server.quality} onChange={(quality) => session.selectQuality(quality)}
+            <Option<Quality> selected={row === 'quality'} onSelect={() => setRow('quality')} label="Picture" value={server.quality} onChange={(quality) => save(server.quality, quality, () => session.selectQuality(quality))}
               choices={[['smooth', 'Smooth'], ['balanced', 'Balanced'], ['sharp', 'Sharp']]} />
           )}
-          <Option selected={row === 'video'} onSelect={() => setRow('video')} label="Video" value={settings.video} onChange={(video) => session.update({ video })}
+          <Option selected={row === 'video'} onSelect={() => setRow('video')} label="Video" value={settings.video} onChange={(video) => save(settings.video, video, () => session.update({ video }))}
             choices={[['auto', 'Automatic'], ['jpeg', 'JPEG']]} />
           {controls && (
             <>
-              <Option selected={row === 'pointer'} onSelect={() => setRow('pointer')} label="Touch" value={settings.pointerMode} onChange={(pointerMode) => session.update({ pointerMode })}
+              <Option selected={row === 'pointer'} onSelect={() => setRow('pointer')} label="Touch" value={settings.pointerMode} onChange={(pointerMode) => save(settings.pointerMode, pointerMode, () => session.update({ pointerMode }))}
                 choices={[['trackpad', 'Trackpad'], ['touch', 'Touchscreen']]} />
               <Option selected={row === 'scroll'} onSelect={() => setRow('scroll')} label="Scrolling" value={settings.naturalScroll ? 'natural' : 'reversed'}
-                onChange={(value) => session.update({ naturalScroll: value === 'natural' })}
+                onChange={(value) => save(settings.naturalScroll, value === 'natural', () => session.update({ naturalScroll: value === 'natural' }))}
                 choices={[['natural', 'With fingers'], ['reversed', 'Reversed']]} />
             </>
           )}
           {isTouch && (
-            <Option selected={row === 'rotate'} onSelect={() => setRow('rotate')} label="Sideways" value={snapshot.rotated ? 'on' : 'off'} onChange={(value) => session.setRotated(value === 'on')}
+            <Option selected={row === 'rotate'} onSelect={() => setRow('rotate')} label="Sideways" value={snapshot.rotated ? 'on' : 'off'} onChange={(value) => save(snapshot.rotated, value === 'on', () => session.setRotated(value === 'on'))}
               choices={[['off', 'Off'], ['on', 'On']]} />
           )}
         </div>

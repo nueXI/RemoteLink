@@ -136,9 +136,9 @@ RemoteLink/
     │   │                               Viewer, ImageView, DocumentViews, Thumb, Screen, ScreenSettings,
     │   │                               ScreenKeyboard, Option, SearchBox, Highlight, Icon, Emblem, ConfirmButton,
     │   │                               Popup, Select, DateRange, RenameForm, PreferencesDialog
-    │   ├── lib/                      ← arrowKeys, clickSound, clipboard, device, fileKinds, highlight, preferences, table,
+    │   ├── lib/                      ← arrowKeys, clipboard, device, fileKinds, highlight, preferences, sounds, table,
     │   │                               useAppHeight, useChat
-    │   ├── assets/                   ← button.wav, the click sound
+    │   ├── assets/                   ← the app's sounds
     │   ├── screen/                   ← session, connection, renderers, h264, audio, view, gestures, keys
     │   ├── App.tsx
     │   ├── main.tsx

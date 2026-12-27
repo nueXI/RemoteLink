@@ -3,6 +3,7 @@ import { uploadFiles } from '../api/files';
 import { isTouch } from '../lib/device';
 import { formatSize, kindOf } from '../lib/fileKinds';
 import { matchesAll, searchTerms } from '../lib/highlight';
+import { playSound } from '../lib/sounds';
 import type { useChat } from '../lib/useChat';
 import Icon from './Icon';
 import MessageList from './MessageList';
@@ -143,6 +144,7 @@ function Composer({ connected, attachments, setAttachments, onAttach, onSend, on
         await onSend(caption);
         setText('');
       }
+      playSound('saved');
     } catch {
       setError('Not everything was sent. What’s left is still here, so try again.');
     } finally {

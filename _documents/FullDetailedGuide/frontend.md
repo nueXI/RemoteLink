@@ -134,9 +134,18 @@ An even grid of tiles: Chat, Files, Screen, Send files, History, Sign out. The s
 
 ### Options (`PreferencesDialog.tsx`, `lib/preferences.ts`)
 
-The gear button sets the theme (automatic, light, dark) and click sounds, kept per device in `localStorage` under `rl_preferences`.
+The gear button sets the theme (automatic, light, dark) and sounds, kept per device in `localStorage` under `rl_preferences`.
 
-`lib/clickSound.ts` plays `assets/button.wav` through Web Audio, from one `click` listener on the document. Anything that is a button, link, field or `role="option"` makes the sound by itself; add `data-clicks` to other elements that react to a press. Presses on the PC's picture are silent.
+### Sounds (`lib/sounds.ts`)
+
+| Sound | File in `assets/` | Plays |
+|---|---|---|
+| `click` | `button.wav` | On every press, from one listener on the document. Buttons, links, fields and `role="option"` are included by themselves; add `data-clicks` to other elements that react to a press. Presses on the PC's picture are silent |
+| `navigate` | `navigate.mp3` | Whenever the page's address changes, the browser's Back included |
+| `saved` | `saved.mp3` | After something was uploaded, sent, renamed or deleted, or a setting changed. Call `playSound('saved')` once it has succeeded |
+| `signIn` | `sign-in.mp3` | After signing in with the password |
+
+A new sound stops the click that led to it. Silence at the start of a recording is skipped, and `volume` evens out how loud they are.
 
 ### Popups (`Popup.tsx`, `Select.tsx`, `DateRange.tsx`)
 
@@ -245,7 +254,7 @@ Trackpad or touchscreen, scroll direction and video format are kept in `localSto
 
 ## Styling (`index.css`)
 
-Plain CSS with custom properties, styled after the menus of Pokémon Sword and Shield. All shapes and icons are our own; no game artwork is used. The click sound (`assets/button.wav`) does come from the games.
+Plain CSS with custom properties, styled after the menus of Pokémon Sword and Shield. All shapes and icons are our own; no game artwork is used. The sounds in `assets/` do come from the games.
 
 - **Colour:** each page has its own (`--pop`, `--ground`, `--band`, set by `data-page` on `.app`). Text and highlights use `--ink` and `--paper`.
 - **Selection:** whatever is selected swaps ink and paper, so it is always the strongest thing on the page.

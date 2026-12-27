@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { login } from '../api/auth';
+import { playSound } from '../lib/sounds';
 import Icon from './Icon';
 
 export default function Login() {
@@ -14,6 +15,7 @@ export default function Login() {
     setError('');
     const result = await login(password); // success swaps this page out
     setLoading(false);
+    if (result === 'ok') playSound('signIn');
     if (result === 'wrong-password') setError('That password is not right. Try again.');
     if (result === 'unreachable') setError('Can’t reach the PC. Check that it is on and on the same network.');
   }

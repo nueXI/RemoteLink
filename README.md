@@ -10,7 +10,7 @@ A local-network web tool for PC↔phone file transfer, real-time messaging, and 
 - **Chat search** — find in today's chat, or search every day by words, sender, date, links, files or multi-line messages
 - **Screen viewing & control** — live H.264 stream of any connected display, with touch, mouse and keyboard control and optional PC sound
 - **Any screen size** — phone (upright and sideways), tablet and desktop layouts
-- **Options** — light, dark or automatic theme, and click sounds on or off, for each device (the gear button)
+- **Options** — light, dark or automatic theme, and sounds on or off, for each device (the gear button)
 - **Simple auth** — single password configured in `appsettings.json`
 - **Auto-start** — runs via Windows Task Scheduler on login
 

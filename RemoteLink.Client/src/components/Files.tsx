@@ -4,6 +4,7 @@ import { moveWithArrows } from '../lib/arrowKeys';
 import { isPhone, isTouch } from '../lib/device';
 import { formatDate, formatSize, KIND_LABELS, kindOf, type FileKind } from '../lib/fileKinds';
 import { matchesAll, searchTerms } from '../lib/highlight';
+import { playSound } from '../lib/sounds';
 import ConfirmButton from './ConfirmButton';
 import Highlight from './Highlight';
 import Icon from './Icon';
@@ -83,6 +84,7 @@ export default function Files({ active, pickRef }: { active: boolean; pickRef: R
     setNote('');
     try {
       const names = await uploadFiles(list, setProgress);
+      playSound('saved');
       const renamed = names.filter((name) => !Array.from(list).some((f) => f.name === name));
       if (renamed.length) setNote(`That name was already taken, so the new file is saved as ${renamed.join(', ')}.`);
       await refresh();
@@ -99,6 +101,7 @@ export default function Files({ active, pickRef }: { active: boolean; pickRef: R
     const index = shown?.findIndex((f) => f.name === name) ?? -1;
     try {
       await deleteFile(name);
+      playSound('saved');
       const next = (shown?.[index + 1] ?? shown?.[index - 1])?.name ?? null;
       setSelectedName(next);
       if (viewing && next) setViewing(next);
@@ -109,6 +112,7 @@ export default function Files({ active, pickRef }: { active: boolean; pickRef: R
   }
 
   function renamed(from: string, to: string) {
+    playSound('saved');
     setFiles((current) => current?.map((f) => (f.name === from ? { ...f, name: to } : f)) ?? null);
     setSelectedName(to);
     setRenaming(null);

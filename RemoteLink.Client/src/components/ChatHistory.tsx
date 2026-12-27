@@ -5,6 +5,7 @@ import {
 } from '../api/chat';
 import { moveWithArrows } from '../lib/arrowKeys';
 import { searchTerms, snippet } from '../lib/highlight';
+import { playSound } from '../lib/sounds';
 import ConfirmButton from './ConfirmButton';
 import DateRange from './DateRange';
 import Highlight from './Highlight';
@@ -154,6 +155,7 @@ export default function ChatHistory({ me, route }: { me: string; route: string }
                 </button>
                 <ConfirmButton label="Delete this day" onConfirm={() => attempt(async () => {
                   await deleteChatLog(day.date);
+                  playSound('saved');
                   setDays((current) => current?.filter((d) => d !== day) ?? null);
                 }, 'Couldn’t delete that day.')} />
               </li>

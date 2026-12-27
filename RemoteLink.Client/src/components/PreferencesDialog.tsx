@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { setPreferences, usePreferences, type Theme } from '../lib/preferences';
+import { getPreferences, setPreferences, usePreferences, type Preferences, type Theme } from '../lib/preferences';
+import { playSound } from '../lib/sounds';
 import Icon from './Icon';
 import Option from './Option';
 
@@ -23,7 +24,12 @@ export default function PreferencesDialog({ onClose }: { onClose: () => void }) 
     dialog.focus();
   }, []);
 
-  const about = row === 'theme' ? THEME_ABOUT[theme] : sound ? 'Plays a sound when you press something.' : 'Buttons stay quiet.';
+  const about = row === 'theme' ? THEME_ABOUT[theme] : sound ? 'Plays sounds when you press something, change pages, save or sign in.' : 'The app stays quiet.';
+  function save(change: Partial<Preferences>) {
+    const before = JSON.stringify(getPreferences());
+    setPreferences(change);
+    if (JSON.stringify(getPreferences()) !== before) playSound('saved');
+  }
   return (
     <dialog className="sheet preferences" ref={dialogRef} tabIndex={-1} aria-label="Options" onClose={onClose}
       onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>
@@ -34,9 +40,9 @@ export default function PreferencesDialog({ onClose }: { onClose: () => void }) 
         </header>
         <div className="options">
           <Option<Theme> label="Theme" selected={row === 'theme'} onSelect={() => setRow('theme')} value={theme}
-            onChange={(next) => setPreferences({ theme: next })} choices={[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']]} />
+            onChange={(next) => save({ theme: next })} choices={[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']]} />
           <Option label="Sounds" selected={row === 'sound'} onSelect={() => setRow('sound')} value={sound ? 'on' : 'off'}
-            onChange={(next) => setPreferences({ sound: next === 'on' })} choices={[['on', 'On'], ['off', 'Off']]} />
+            onChange={(next) => save({ sound: next === 'on' })} choices={[['on', 'On'], ['off', 'Off']]} />
         </div>
         <p className="option-about" aria-live="polite">{about}</p>
       </div>
