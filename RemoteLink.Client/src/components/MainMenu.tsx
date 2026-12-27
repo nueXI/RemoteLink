@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { signOut } from '../api/auth';
 import { moveWithArrows } from '../lib/arrowKeys';
 import { isTouch } from '../lib/device';
+import { playSound } from '../lib/sounds';
 import Emblem, { type EmblemName } from './Emblem';
 import Icon from './Icon';
 
@@ -25,6 +26,13 @@ export default function MainMenu({ connected, unread, onSendFiles, onOptions }: 
   // Arrow keys should work straight away.
   useEffect(() => { if (!isTouch) listRef.current?.querySelector<HTMLElement>('[data-stop]')?.focus(); }, []);
 
+  /** With a mouse or the arrow keys. A finger goes straight to pressing, which has its own sound. */
+  function select(i: number, audible: boolean) {
+    if (i === selected) return;
+    setSelected(i);
+    if (audible) playSound('select');
+  }
+
   return (
     <section className="menu">
       <header className="menu-head">
@@ -37,7 +45,12 @@ export default function MainMenu({ connected, unread, onSendFiles, onOptions }: 
         {ENTRIES.map(({ id, label, emblem, href }, i) => {
           const shared = {
             className: 'tile', 'data-stop': true, 'data-selected': selected === i || undefined,
-            onFocus: () => setSelected(i), onPointerEnter: () => setSelected(i),
+            onFocus: () => select(i, !isTouch),
+            onPointerEnter: (e: PointerEvent<HTMLElement>) => {
+              // The keyboard comes along, so Enter opens what is highlighted and the arrows go on from there.
+              if (e.pointerType === 'mouse') e.currentTarget.focus({ preventScroll: true });
+              else select(i, false);
+            },
           };
           const content = <>
             <span className="tile-art"><Emblem name={emblem} /></span>

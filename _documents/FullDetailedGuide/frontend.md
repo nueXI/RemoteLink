@@ -141,11 +141,11 @@ The gear button sets the theme (automatic, light, dark) and sounds, kept per dev
 | Sound | File in `assets/` | Plays |
 |---|---|---|
 | `click` | `button.wav` | On every press, from one listener on the document. Buttons, links, fields and `role="option"` are included by themselves; add `data-clicks` to other elements that react to a press. Presses on the PC's picture are silent |
-| `navigate` | `navigate.mp3` | Whenever the page's address changes, the browser's Back included |
+| `select` | `select.mp3` | When the mouse or the arrow keys move to another tile of the main menu |
 | `saved` | `saved.mp3` | After something was uploaded, sent, renamed or deleted, or a setting changed. Call `playSound('saved')` once it has succeeded |
 | `signIn` | `sign-in.mp3` | After signing in with the password |
 
-A new sound stops the click that led to it. Silence at the start of a recording is skipped, and `volume` evens out how loud they are.
+A new sound takes over from a click or select that is still playing. Browsers allow no sound before the first press after loading a page, so hovering is silent until then. Silence at the start of a recording is skipped, and `volume` evens out how loud they are.
 
 ### Popups (`Popup.tsx`, `Select.tsx`, `DateRange.tsx`)
 

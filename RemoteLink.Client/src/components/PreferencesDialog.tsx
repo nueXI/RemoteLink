@@ -24,7 +24,7 @@ export default function PreferencesDialog({ onClose }: { onClose: () => void }) 
     dialog.focus();
   }, []);
 
-  const about = row === 'theme' ? THEME_ABOUT[theme] : sound ? 'Plays sounds when you press something, change pages, save or sign in.' : 'The app stays quiet.';
+  const about = row === 'theme' ? THEME_ABOUT[theme] : sound ? 'Plays sounds when you press something, move around the menu, save or sign in.' : 'The app stays quiet.';
   function save(change: Partial<Preferences>) {
     const before = JSON.stringify(getPreferences());
     setPreferences(change);
