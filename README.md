@@ -1,18 +1,90 @@
 # RemoteLink
 
-A local-network web tool for PC↔phone file transfer, real-time messaging, and remote screen viewing. Access your PC from your phone browser — no internet required, no third-party services.
+**Your PC in your phone's browser.** Send files and messages both ways, and watch or control the PC's screen. Everything stays on your own network: no accounts, no cloud, nothing to install on the phone.
 
-## Features
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="_documents/screenshots/menu-dark.webp">
+    <img src="_documents/screenshots/menu-light.webp" width="860" alt="The main menu, with tiles for Chat, Files, Screen, Send files, History and Sign out">
+  </picture>
+</p>
 
-- **File transfer** — upload from phone to PC, download from PC to phone, with search, sorting, filters by kind and renaming (the extension stays as it is)
-- **Previews** — thumbnails, and a full-window viewer for pictures, video, music, PDF, text, code, CSV and zip contents
-- **Real-time chat** — bidirectional messaging via SignalR with persistent daily chat logs; keeps line breaks, tap a message to copy it, attach, paste or drop files
-- **Chat search** — find in today's chat, or search every day by words, sender, date, links, files or multi-line messages
-- **Screen viewing & control** — live H.264 stream of any connected display, with touch, mouse and keyboard control and optional PC sound
-- **Any screen size** — phone (upright and sideways), tablet and desktop layouts
-- **Options** — light, dark or automatic theme, and sounds on or off, for each device (the gear button)
-- **Simple auth** — single password configured in `appsettings.json`
-- **Auto-start** — runs via Windows Task Scheduler on login
+<p align="center">
+  <a href="_documents/ui-tour.md"><b>See every page in the UI tour</b></a>
+  · <a href="#getting-started">Getting started</a>
+  · <a href="#touch-controls-mobile">Touch controls</a>
+</p>
+
+## On your phone
+
+![The menu, a chat, the file list in dark mode and the PC's screen on a phone](_documents/screenshots/phones.webp)
+
+## What it does
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="_documents/screenshots/files-list.webp" alt="The Files page with a picture selected">
+      <h3>Files</h3>
+      Upload from the phone, download from the PC. Thumbnails, search, sorting, filters by kind, and renaming that keeps the extension safe.
+    </td>
+    <td width="50%" valign="top">
+      <img src="_documents/screenshots/viewer-pdf.webp" alt="A PDF open in the viewer">
+      <h3>Previews</h3>
+      Open pictures, video, music, PDF, text, code, CSV and the contents of zip files without downloading them first.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="_documents/screenshots/chat.webp" alt="A chat with a link, a reply and a photo">
+      <h3>Chat</h3>
+      Messages arrive instantly and keep their line breaks. Tap one to copy it. Attach, paste or drop files straight into the conversation.
+    </td>
+    <td valign="top">
+      <img src="_documents/screenshots/history-search.webp" alt="Search results for the word cabin across several days">
+      <h3>History</h3>
+      Every day is saved. Search all of them by words, sender, date, links, files or multi-line messages.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="_documents/screenshots/screen.webp" alt="The PC's screen in the browser">
+      <h3>Screen</h3>
+      Live H.264 video of any connected display, with touch, mouse and keyboard control and optional PC sound.
+    </td>
+    <td valign="top">
+      <img src="_documents/screenshots/files-grid.webp" alt="The Files page as a grid in dark mode">
+      <h3>Light and dark</h3>
+      Follows the device, or pick one yourself. Layouts for phones held either way, tablets and desktops, with optional sounds.
+    </td>
+  </tr>
+</table>
+
+Sign-in is a single password that you set on the PC, and RemoteLink can start by itself when you log in to Windows.
+
+<sub>All screenshots use made-up sample data. The desktop in the Screen pictures is a drawing, not a real PC.</sub>
+
+## Getting started
+
+RemoteLink runs on a Windows PC. You need the .NET 10 SDK and Node.js 23 or newer to build it.
+
+1. Build the web page and publish the server:
+
+   ```powershell
+   cd RemoteLink.Client
+   npm install
+   npm run build
+   cd ../RemoteLink.Api
+   dotnet publish -c Release -o ../BackendPublish
+   ```
+
+2. Copy the contents of `RemoteLink.Client/dist` into a `wwwroot` folder inside `BackendPublish`.
+3. Set your own password in `BackendPublish/appsettings.json` (see [Configuration](#configuration)). The one it comes with is public.
+4. Start `BackendPublish/RemoteLink.Api.exe`, then open `http://<your-pc-ip>:5120` on your phone. `ipconfig` shows the PC's IPv4 address.
+
+The [deployment guide](_documents/deploy-2026-06-18.md) covers the firewall rule, starting automatically, updating and troubleshooting.
+
+> **Use it on a network you trust.** The connection is plain HTTP, and anyone with the password can control the PC. Don't open the port to the internet.
 
 ## Touch Controls (Mobile)
 
@@ -68,12 +140,12 @@ RemoteLink/
   RemoteLink.Api/               ← backend (ASP.NET Core 10)
   RemoteLink.Client/            ← frontend (React + Vite)
   BackendPublish/               ← publish output / Task Scheduler target (not committed)
-  _documents/                   ← deployment and setup docs
+  _documents/                   ← UI tour, deployment and technical docs
 ```
 
 ## Development
 
-**Prerequisites:** .NET 10 SDK, Node.js 23.x
+**Prerequisites:** .NET 10 SDK, Node.js 23 or newer
 
 ### Backend
 ```bash
@@ -90,19 +162,9 @@ npm run dev
 # runs on http://localhost:5173, proxies /api, /hubs and /ws to :5120
 ```
 
-## Deployment
-
-See [`_documents/deploy-2026-06-18.md`](_documents/deploy-2026-06-18.md) for the full guide covering:
-
-- Task Scheduler setup (first time)
-- Building the frontend and publishing the backend
-- Firewall rule
-- Re-deployment checklist
-- Troubleshooting
-
 ## Configuration
 
-Edit `BackendPublish/appsettings.json` after each publish:
+Edit `BackendPublish/appsettings.json`. Publishing again overwrites this file, so check your password afterwards:
 
 ```json
 {
@@ -125,7 +187,8 @@ Edit `BackendPublish/appsettings.json` after each publish:
 
 Relative paths (`Uploads`, `ChatLogs`, `logs`) resolve from the exe directory automatically.
 
-## Access
+## More documentation
 
-On the same local network, open `http://<your-pc-ip>:5120` from any browser.  
-Find your PC IP with `ipconfig` (look for IPv4 under Wi-Fi adapter).
+- [UI tour](_documents/ui-tour.md): every page, with pictures
+- [Deployment guide](_documents/deploy-2026-06-18.md): Task Scheduler, firewall, updating, troubleshooting
+- [Overview](_documents/FullDetailedGuide/overview.md), [backend](_documents/FullDetailedGuide/backend.md) and [frontend](_documents/FullDetailedGuide/frontend.md): how it works inside
