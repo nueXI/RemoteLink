@@ -177,18 +177,20 @@ export default function Files({ active, pickRef }: { active: boolean; pickRef: R
           {!!files?.length && shown?.length === 0 && <li className="empty">No file has that in its name{kind !== 'all' && ` under ${KIND_LABELS[kind]}`}.</li>}
           {shown?.map((file) => (
             <li className="row" key={file.name}>
-              <button type="button" className="row-main" data-stop data-selected={file === selected || undefined}
+              {renaming === file.name ? (
+                <RenameForm file={file} onCancel={() => setRenaming(null)} onRenamed={(name) => renamed(file.name, name)} />
+              ) : <button type="button" className="row-main" data-stop data-selected={file === selected || undefined}
                 aria-current={file === selected || undefined}
                 onPointerDown={() => { wasSelected.current = file === selected; }}
                 onClick={() => { setSelectedName(file.name); if (isTouch && wasSelected.current) setViewing(file.name); }}
-                onFocus={() => setSelectedName(file.name)}
+                onFocus={() => { setSelectedName(file.name); setRenaming(null); }}
                 onDoubleClick={() => setViewing(file.name)}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setViewing(file.name); } if (e.key === 'F2') { e.preventDefault(); setRenaming(file.name); } }}>
                 <span className="file-icon"><Thumb file={file} /></span>
                 <span className="file-name"><Highlight text={file.name} terms={terms} /></span>
                 <span className="file-date">{formatDate(file.modified)}</span>
                 <span className="file-size">{formatSize(file.size)}</span>
-              </button>
+              </button>}
             </li>
           ))}
         </ul>
@@ -197,14 +199,11 @@ export default function Files({ active, pickRef }: { active: boolean; pickRef: R
           <aside className="item" aria-label="Selected file">
             <button type="button" className="item-art" aria-label={`Open ${selected.name}`} onClick={() => setViewing(selected.name)}><Thumb file={selected} size={960} /></button>
             <div className="item-text">
-              {renaming === selected.name ? (
-                <RenameForm key={selected.name} name={selected.name} onCancel={() => setRenaming(null)} onRenamed={(name) => renamed(selected.name, name)} />
-              ) : (
-                <div className="item-name">
-                  <h2>{selected.name}</h2>
-                  <button type="button" className="btn btn-icon btn-quiet" aria-label="Rename" title={isTouch ? 'Rename' : 'Rename (F2)'} onClick={() => setRenaming(selected.name)}><Icon name="edit" /></button>
-                </div>
-              )}
+              <div className="item-name">
+                <h2>{selected.name}</h2>
+                <button type="button" className="btn btn-icon btn-quiet" aria-label="Rename" title={isTouch ? 'Rename' : 'Rename (F2)'} disabled={renaming === selected.name}
+                  onClick={() => setRenaming(selected.name)}><Icon name="edit" /></button>
+              </div>
               <p>{formatSize(selected.size)} · {formatDate(selected.modified)}</p>
             </div>
             <div className="item-actions">

@@ -174,7 +174,7 @@ Above the list are search, sorting and a button for each kind of file there is. 
 
 Deleting takes two taps (`ConfirmButton`): the first turns the button into "Delete?". Files can also be dropped onto the page.
 
-The pencil or F2 edits the name in place (`RenameForm.tsx`). The extension is shown next to the box and can't be changed.
+The pencil or F2 turns the file's row or tile into a box for its name (`RenameForm.tsx`). It wraps, so long names can be read in full. The extension is shown after the name and can't be changed. Selecting another file cancels.
 
 ### Thumbnails (`Thumb.tsx`)
 
