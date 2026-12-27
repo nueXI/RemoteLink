@@ -2,6 +2,8 @@
 
 **Goal:** Stream PC system audio (loopback) to the phone browser in real time over LAN.
 
+> **Built, then changed.** Sound now travels as binary packets over `/ws/screen` instead of base64 over `ScreenHub`, which no longer exists. This page is kept as the original plan; see `FullDetailedGuide/backend.md` for how it works today.
+
 ---
 
 ## Design decisions

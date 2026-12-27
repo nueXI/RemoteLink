@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 using RemoteLink.Api.Hubs;
 using RemoteLink.Api.Options;
+using RemoteLink.Api.Screens;
 using RemoteLink.Api.Services;
 using RunamiLogger;
 using System.Windows.Forms;
@@ -34,7 +35,8 @@ builder.Services.PostConfigure<FileLoggerOptions>(opts =>
 });
 
 builder.Services.AddControllers();
-builder.Services.AddSignalR();
+// The 32 KB default would drop the connection when someone pastes a long text.
+builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 4 * 1024 * 1024);
 builder.Services.Configure<RemoteLinkOptions>(
     builder.Configuration.GetSection(RemoteLinkOptions.Section));
 
@@ -47,9 +49,11 @@ builder.Services.PostConfigure<RemoteLinkOptions>(opts =>
     if (!Path.IsPathRooted(opts.ChatLogPath))
         opts.ChatLogPath = Path.Combine(baseDir, opts.ChatLogPath);
 });
-builder.Services.AddSingleton<ScreenClientTracker>();
+builder.Services.AddSingleton<AccessToken>();
+builder.Services.AddSingleton<ScreenSessions>();
+builder.Services.AddSingleton<ScreenSocket>();
 builder.Services.AddSingleton<H264Encoder>();
-builder.Services.AddHostedService<ScreenCaptureService>();
+builder.Services.AddHostedService<ScreenStreamService>();
 builder.Services.AddSingleton<AudioCaptureService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<AudioCaptureService>());
 builder.Services.AddSingleton<RemoteInputService>();
@@ -85,29 +89,30 @@ app.UseCors();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
-// Only protect /api/* routes (except login). Frontend and SignalR are always accessible.
+// The page itself is public; everything it talks to needs the token.
+// /ws/screen checks it in its first message instead, since browsers can't set headers on a WebSocket.
 app.Use(async (context, next) =>
 {
-    var path = context.Request.Path.Value ?? "";
-    bool requiresAuth = path.StartsWith("/api") && path != "/api/auth/login";
-    if (requiresAuth)
+    var path = context.Request.Path;
+    bool requiresAuth = path.StartsWithSegments("/hubs")
+        || (path.StartsWithSegments("/api") && !path.StartsWithSegments("/api/auth/login"));
+    if (requiresAuth && !context.RequestServices.GetRequiredService<AccessToken>().IsValid(context.Request))
     {
-        var options = context.RequestServices.GetRequiredService<IOptions<RemoteLinkOptions>>().Value;
-        var headerToken = context.Request.Headers.Authorization.FirstOrDefault()?.Replace("Bearer ", "");
-        var queryToken = context.Request.Query["token"].FirstOrDefault();
-        var token = headerToken ?? queryToken;
-        if (token != options.Password)
-        {
-            context.Response.StatusCode = 401;
-            return;
-        }
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return;
     }
     await next();
 });
 
+app.UseWebSockets(new WebSocketOptions
+{
+    KeepAliveInterval = TimeSpan.FromSeconds(10),
+    KeepAliveTimeout  = TimeSpan.FromSeconds(20) // notices phones that dropped off the Wi-Fi
+});
+
 app.MapControllers();
 app.MapHub<ChatHub>("/hubs/chat");
-app.MapHub<ScreenHub>("/hubs/screen");
+app.Map("/ws/screen", (HttpContext context, ScreenSocket socket) => socket.HandleAsync(context));
 app.MapFallbackToFile("index.html");
 
 app.Run();

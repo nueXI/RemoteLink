@@ -1,77 +1,80 @@
-import { useState } from 'react';
-import { getToken, clearToken } from './api/auth';
-import Login from './components/Login';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { getToken, onTokenChange } from './api/auth';
 import Chat from './components/Chat';
+import ChatHistory from './components/ChatHistory';
 import Files from './components/Files';
+import Icon, { type IconName } from './components/Icon';
+import Login from './components/Login';
+import MainMenu from './components/MainMenu';
 import Screen from './components/Screen';
-import './App.css';
+import { isPhone } from './lib/device';
+import { useAppHeight } from './lib/useAppHeight';
+import { useChat } from './lib/useChat';
 
-type Tab = 'chat' | 'files' | 'screen';
+const PAGES = ['menu', 'chat', 'files', 'screen', 'days'] as const;
+type Page = (typeof PAGES)[number];
+
+const POCKETS: { id: Page; label: string; icon: IconName }[] = [
+  { id: 'menu', label: 'Menu', icon: 'grid' },
+  { id: 'chat', label: 'Chat', icon: 'chat' },
+  { id: 'files', label: 'Files', icon: 'bag' },
+  { id: 'screen', label: 'Screen', icon: 'screen' },
+];
+
+const pageFromUrl = (): Page => PAGES.find((p) => `#${p}` === location.hash) ?? 'menu';
 
 export default function App() {
-  const [authenticated, setAuthenticated] = useState(() => !!getToken());
-  const [tab, setTab] = useState<Tab>('chat');
-  const [senderName] = useState(() =>
-    /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'Phone' : 'PC'
-  );
+  const token = useSyncExternalStore(onTokenChange, getToken);
+  useAppHeight();
+  return token ? <Main /> : <Login />;
+}
 
-  if (!authenticated) {
-    return <Login onSuccess={() => setAuthenticated(true)} />;
+function Main() {
+  const [page, setPage] = useState<Page>(pageFromUrl);
+  const chat = useChat();
+  const [seen, setSeen] = useState<number | null>(null);
+  const pickFiles = useRef<() => void>(null);
+  const me = isPhone ? 'Phone' : 'PC';
+
+  useEffect(() => {
+    const onHash = () => setPage(pageFromUrl());
+    addEventListener('hashchange', onHash);
+    return () => removeEventListener('hashchange', onHash);
+  }, []);
+
+  // While chat is open everything counts as read; the count freezes when another page takes over.
+  const count = chat.messages.length;
+  if (page === 'chat' && seen !== count) setSeen(count);
+  const unread = page === 'chat' ? 0 : Math.max(0, count - (seen ?? count));
+
+  function sendFiles() {
+    pickFiles.current?.(); // must run inside the tap, or the browser won't open its file picker
+    location.hash = '#files';
   }
 
   return (
-    <div className="app">
-      <header className="app-header">
-        <div className="app-logo">
-          <div className="app-logo-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-            </svg>
-          </div>
-          <span className="app-title">RemoteLink</span>
-        </div>
+    <div className="app" data-page={page}>
+      {page !== 'menu' && (
+        <nav className="nav" aria-label="Main">
+          {POCKETS.map(({ id, label, icon }) => (
+            <a key={id} href={`#${id}`} className="pocket" aria-current={page === id ? 'page' : undefined}>
+              <span className="pocket-icon">
+                <Icon name={icon} />
+                {id === 'chat' && unread > 0 && <span className="badge" aria-label={`${unread} unread`}>{unread}</span>}
+              </span>
+              <span className="pocket-label">{label}</span>
+            </a>
+          ))}
+        </nav>
+      )}
 
-        <div className="tab-switcher">
-          <button className={tab === 'chat' ? 'active' : ''} onClick={() => setTab('chat')}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-            </svg>
-            Chat
-          </button>
-          <button className={tab === 'files' ? 'active' : ''} onClick={() => setTab('files')}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-            </svg>
-            Files
-          </button>
-          <button className={tab === 'screen' ? 'active' : ''} onClick={() => setTab('screen')}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="2" y="3" width="20" height="14" rx="2" />
-              <path d="M8 21h8M12 17v4" />
-            </svg>
-            Screen
-          </button>
-        </div>
-
-        <div className="header-right">
-          <span className="device-badge">{senderName}</span>
-          <button
-            className="btn-logout"
-            onClick={() => { clearToken(); setAuthenticated(false); }}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-              <polyline points="16 17 21 12 16 7" />
-              <line x1="21" y1="12" x2="9" y2="12" />
-            </svg>
-            <span>Logout</span>
-          </button>
-        </div>
-      </header>
-
-      <main>
-        {tab === 'chat' ? <Chat senderName={senderName} /> : tab === 'files' ? <Files /> : <Screen />}
+      <main className="main">
+        {page === 'menu' && <div className="page"><MainMenu connected={chat.status === 'connected'} unread={unread} onSendFiles={sendFiles} /></div>}
+        {/* Chat drafts and running uploads survive switching pages. The screen stream should not. */}
+        <div className="page" hidden={page !== 'chat'}><Chat me={me} chat={chat} active={page === 'chat'} /></div>
+        <div className="page" hidden={page !== 'files'}><Files active={page === 'files'} pickRef={pickFiles} /></div>
+        {page === 'days' && <div className="page"><ChatHistory me={me} /></div>}
+        {page === 'screen' && <div className="page"><Screen /></div>}
       </main>
     </div>
   );

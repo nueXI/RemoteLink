@@ -1,14 +1,12 @@
 using System.Runtime.InteropServices;
-using Microsoft.AspNetCore.SignalR;
 using NAudio.Wave;
-using RemoteLink.Api.Hubs;
+using RemoteLink.Api.Screens;
 
 namespace RemoteLink.Api.Services;
 
 public sealed class AudioCaptureService : IHostedService, IDisposable
 {
-    private readonly IHubContext<ScreenHub> _hub;
-    private readonly ScreenClientTracker _tracker;
+    private readonly ScreenSessions _sessions;
     private readonly ILogger<AudioCaptureService> _logger;
 
     private WasapiLoopbackCapture? _capture;
@@ -17,13 +15,11 @@ public sealed class AudioCaptureService : IHostedService, IDisposable
     private readonly object _lock = new();
 
     public AudioCaptureService(
-        IHubContext<ScreenHub> hub,
-        ScreenClientTracker tracker,
+        ScreenSessions sessions,
         ILogger<AudioCaptureService> logger)
     {
-        _hub     = hub;
-        _tracker = tracker;
-        _logger  = logger;
+        _sessions = sessions;
+        _logger   = logger;
     }
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
@@ -34,19 +30,14 @@ public sealed class AudioCaptureService : IHostedService, IDisposable
         return Task.CompletedTask;
     }
 
-    public void OnClientEnabled()
+    /// <summary>Call after a viewer turns audio on or off, or leaves.</summary>
+    public void UpdateDemand()
     {
         lock (_lock)
         {
-            if (_capture == null) StartCapture();
-        }
-    }
-
-    public void OnClientDisabled()
-    {
-        lock (_lock)
-        {
-            if (_tracker.AudioClientCount == 0) StopCapture();
+            bool wanted = _sessions.Clients.Any(c => c.WantsAudio);
+            if (wanted && _capture == null) StartCapture();
+            else if (!wanted) StopCapture();
         }
     }
 
@@ -83,7 +74,7 @@ public sealed class AudioCaptureService : IHostedService, IDisposable
 
     private void OnDataAvailable(object? sender, WaveInEventArgs e)
     {
-        if (e.BytesRecorded == 0 || _tracker.AudioClientCount == 0) return;
+        if (e.BytesRecorded == 0) return;
 
         // WASAPI loopback always delivers IEEE Float32. Convert to Int16 to halve bandwidth.
         var floats  = MemoryMarshal.Cast<byte, float>(e.Buffer.AsSpan(0, e.BytesRecorded));
@@ -91,11 +82,8 @@ public sealed class AudioCaptureService : IHostedService, IDisposable
         for (int i = 0; i < floats.Length; i++)
             int16[i] = (short)Math.Clamp((int)(floats[i] * 32767f), short.MinValue, short.MaxValue);
 
-        var bytes  = MemoryMarshal.AsBytes<short>(int16).ToArray();
-        var base64 = Convert.ToBase64String(bytes);
-
-        // Fire and forget — SignalR sends are async but we don't need to await here
-        _ = _hub.Clients.Group("audio").SendAsync("ReceiveAudio", base64, _sampleRate, _channels);
+        var packet = FramePacket.Audio(MemoryMarshal.AsBytes<short>(int16), _sampleRate, _channels);
+        foreach (var client in _sessions.Clients) client.SendAudio(packet);
     }
 
     private void OnRecordingStopped(object? sender, StoppedEventArgs e)

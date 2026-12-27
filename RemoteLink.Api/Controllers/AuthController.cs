@@ -1,22 +1,19 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Options;
-using RemoteLink.Api.Options;
+using RemoteLink.Api.Services;
 
 namespace RemoteLink.Api.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-public sealed class AuthController(IOptions<RemoteLinkOptions> options) : ControllerBase
+public sealed class AuthController(AccessToken accessToken) : ControllerBase
 {
-    private readonly RemoteLinkOptions _options = options.Value;
-
     [HttpPost("login")]
     public IActionResult Login([FromBody] LoginRequest req)
     {
-        if (req.Password != _options.Password)
+        if (!accessToken.IsValid(req.Password))
             return Unauthorized();
 
-        return Ok(new { token = _options.Password });
+        return Ok(new { token = req.Password });
     }
 }
 

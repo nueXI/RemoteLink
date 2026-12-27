@@ -5,25 +5,32 @@ A local-network web tool for PC↔phone file transfer, real-time messaging, and 
 ## Features
 
 - **File transfer** — upload from phone to PC, download from PC to phone
-- **Real-time chat** — bidirectional messaging via SignalR with persistent daily chat logs
-- **Screen viewing & control** — live H.264 stream of the PC desktop with full touch-based mouse control from phone browser
+- **Real-time chat** — bidirectional messaging via SignalR with persistent daily chat logs; keeps line breaks, tap a message to copy it
+- **Screen viewing & control** — live H.264 stream of any connected display, with touch, mouse and keyboard control and optional PC sound
+- **Any screen size** — phone (upright and sideways), tablet and desktop layouts, light and dark
 - **Simple auth** — single password configured in `appsettings.json`
 - **Auto-start** — runs via Windows Task Scheduler on login
 
 ## Touch Controls (Mobile)
 
-The screen viewer shows a floating action button (FAB, bottom-right) with per-session settings. Controls are only active in **Control mode** (toggled via the FAB).
+Turn on **Control** in the bar under the picture. Until then the picture can only be zoomed and moved, so nothing on the PC is touched by accident.
 
-| Gesture | Action |
-|---|---|
-| 1-finger tap | Configurable: **left click** / **right click** / **double click** (cycle via FAB) |
-| 1-finger hold (300 ms) + drag | Hold left button and drag — for file drag-and-drop |
-| 1-finger drag (zoomed in) | Pan the zoomed view (toggle via FAB) |
-| 2-finger pinch | Zoom the local view in/out |
-| 2-finger swipe (up/down) | Scroll (mouse wheel) |
-| Mouse move / click | Full mouse control when using a desktop browser |
+| Gesture | Trackpad (default) | Touchscreen |
+|---|---|---|
+| Slide one finger | Move the pointer | Scroll (pans when zoomed in) |
+| Tap | Click at the pointer | Click where you tapped |
+| Hold, then release | Right-click | Right-click |
+| Hold, then slide | Drag | Drag |
+| Tap, then tap and slide | Drag | Drag |
+| Two-finger tap | Right-click | Right-click |
+| Slide two fingers | Scroll | Scroll |
+| Pinch | Zoom the view | Zoom the view |
 
-Settings (tap behavior, pan on/off) are saved in `localStorage` and persist across sessions.
+The bar also has a right-click-next button, the phone keyboard (with Ctrl, Alt, Shift, Win and other special keys), PC sound, full screen, and **Screen settings**: display, picture quality, video format, trackpad or touchscreen, and scroll direction.
+
+On a PC, click the picture and use your mouse and keyboard as usual.
+
+In chat, Enter sends on a PC and Shift+Enter starts a new line. On a phone, Enter starts a new line and the send button sends.
 
 ## Tech Stack
 
@@ -31,7 +38,8 @@ Settings (tap behavior, pan on/off) are saved in `localStorage` and persist acro
 |---|---|
 | Backend | ASP.NET Core 10 + SignalR (Kestrel) |
 | Frontend | React + TypeScript + Vite |
-| Screen capture | Windows GDI (`Graphics.CopyFromScreen`) + FFmpeg H.264 (Sdcb.FFmpeg) |
+| Screen capture | DXGI Desktop Duplication (Vortice), falling back to GDI |
+| Screen video | FFmpeg H.264 (Sdcb.FFmpeg) over a WebSocket; JPEG as fallback |
 | Logging | RunamiLogger (local NuGet package) |
 | Hosting | Windows Task Scheduler (user session) |
 
@@ -65,7 +73,7 @@ dotnet run
 cd RemoteLink.Client
 npm install
 npm run dev
-# runs on http://localhost:5173, proxies /api and /hubs to :5120
+# runs on http://localhost:5173, proxies /api, /hubs and /ws to :5120
 ```
 
 ## Deployment

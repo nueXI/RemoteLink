@@ -8,9 +8,10 @@
 <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 ```
 
-- `net10.0-windows` is required because the app uses `System.Windows.Forms.Screen` (monitor enumeration) and `System.Drawing` (GDI+ screen capture). These are Windows-only APIs.
+- `net10.0-windows` is required because the app uses `System.Windows.Forms.Screen` (monitor enumeration), DXGI and GDI (screen capture) and `System.Drawing` (JPEG). These are Windows-only APIs.
 - `UseWindowsForms>true` adds the WinForms SDK references needed to use `Screen`, `Bitmap`, `Graphics`, etc.
-- `AllowUnsafeBlocks>true` is required by `H264Encoder`, which uses unsafe pointer operations for FFmpeg interop.
+- `AllowUnsafeBlocks>true` is required by the capture and encoding code in `Screens/`, which works on raw picture memory.
+- `Vortice.Direct3D11` and `Vortice.DXGI` are the managed bindings used for Desktop Duplication.
 - `RunamiLogger` is a local NuGet package providing file-based structured logging, resolved via `nuget.config`.
 
 ### FFmpeg packages
@@ -81,25 +82,30 @@ This must be called before anything else. It changes how `Screen.Bounds` reports
 - Without this: `Screen.Bounds` returns **logical pixels** (e.g. a 4K display at 200% DPI reports as 1920×1080)
 - With `PerMonitorV2`: `Screen.Bounds` returns **physical pixels** (e.g. the same display correctly reports as 3840×2160)
 
-Without this, captures on scaled displays only capture the top-left quarter of the screen because the bitmap is sized for logical pixels but `CopyFromScreen` works in physical pixels.
+Without this, captures on scaled displays only capture the top-left quarter of the screen because the bitmap is sized for logical pixels but capture works in physical pixels.
 
 ### Service registration
 
 ```csharp
 builder.Services.AddControllers();
-builder.Services.AddSignalR();
+builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 4 * 1024 * 1024);
 builder.Services.Configure<RemoteLinkOptions>(...);
-builder.Services.AddSingleton<ScreenClientTracker>();
+builder.Services.AddSingleton<AccessToken>();
+builder.Services.AddSingleton<ScreenSessions>();
+builder.Services.AddSingleton<ScreenSocket>();
 builder.Services.AddSingleton<H264Encoder>();
-builder.Services.AddHostedService<ScreenCaptureService>();
+builder.Services.AddHostedService<ScreenStreamService>();
+builder.Services.AddSingleton<AudioCaptureService>();   // also registered as a hosted service
 builder.Services.AddSingleton<RemoteInputService>();
 builder.Services.AddSingleton<ChatLogService>();
 builder.Services.AddCors(...);
 ```
 
-- `ScreenClientTracker` — singleton because it tracks state (connection count, selected monitor, stream mode) across the app's lifetime.
-- `H264Encoder` — singleton because the FFmpeg codec context is expensive to initialize; it is created once and reused across all frames.
-- `ScreenCaptureService` — registered as a `BackgroundService` (hosted service). ASP.NET Core starts it on app startup and stops it on shutdown.
+- SignalR's message limit is raised from 32 KB, which would drop the connection when someone pastes a long text into chat.
+- `AccessToken` — compares tokens with the configured password in constant time.
+- `ScreenSessions` — singleton holding what viewers share: connections, selected display, quality.
+- `H264Encoder` — singleton because opening the FFmpeg codec is expensive.
+- `ScreenStreamService` — hosted service that owns the capture thread. It sleeps while nobody is watching.
 - `RemoteInputService` — singleton; stateless, but singleton avoids unnecessary allocations.
 - `ChatLogService` — singleton because it owns a `SemaphoreSlim` lock that must be shared across all concurrent requests.
 
@@ -125,39 +131,28 @@ Creates `Uploads/` and `ChatLogs/` if they don't exist. `Path.GetFullPath` resol
 
 ### Authentication middleware
 
-```csharp
-app.Use(async (context, next) =>
-{
-    var path = context.Request.Path.Value ?? "";
-    bool requiresAuth = path.StartsWith("/api") && path != "/api/auth/login";
-    if (requiresAuth)
-    {
-        var token = headerToken ?? queryToken;
-        if (token != options.Password)
-        {
-            context.Response.StatusCode = 401;
-            return;
-        }
-    }
-    await next();
-});
-```
+Everything under `/api` (except `/api/auth/login`) and `/hubs` returns `401` without a valid token. The page and its static files are public.
 
-- Only `/api/*` routes are protected. The frontend SPA, static assets, SignalR hubs, and the login endpoint itself are all publicly accessible.
-- Token is accepted from either the `Authorization: Bearer <token>` header or `?token=<token>` query string.
-- The query string form is used for file downloads, since an `<a href="...">` download link cannot set custom headers.
-- SignalR hubs pass the token via `accessTokenFactory` in the client connection builder, which SignalR maps to the `Authorization` header automatically.
+The token is read from, in order:
+
+1. `Authorization: Bearer <token>`
+2. `?token=<token>` — for download links, which can't set headers
+3. `?access_token=<token>` — what SignalR's WebSocket transport sends
+
+`/ws/screen` isn't covered by the middleware, because browsers can't set headers on a WebSocket. It checks the token in its first message instead (see below).
 
 ### Route mapping
 
 ```csharp
 app.MapControllers();
 app.MapHub<ChatHub>("/hubs/chat");
-app.MapHub<ScreenHub>("/hubs/screen");
+app.Map("/ws/screen", (HttpContext context, ScreenSocket socket) => socket.HandleAsync(context));
 app.MapFallbackToFile("index.html");
 ```
 
-`MapFallbackToFile("index.html")` makes the React SPA's client-side routing work — any URL that doesn't match an API route or static file returns `index.html`, and React Router handles it client-side.
+`MapFallbackToFile("index.html")` returns the page for any URL that doesn't match a route or a file. The client keeps the open tab in the URL hash (`#chat`, `#files`, `#screen`).
+
+WebSocket keep-alives (every 10 s, 20 s timeout) notice phones that dropped off the Wi-Fi.
 
 ---
 
@@ -243,24 +238,7 @@ Deletes the JSON file for the given date. Returns `204` on success, `404` if no 
 
 ---
 
-### `ScreenController` — `GET /api/screen/monitors`
-
-```json
-{
-  "monitors": [
-    { "index": 0, "width": 1920, "height": 1080, "primary": true,  "name": "Display 1" },
-    { "index": 1, "width": 3840, "height": 2160, "primary": false, "name": "Display 2" }
-  ],
-  "currentIndex": 0,
-  "h264Available": true
-}
-```
-
-Returns all connected displays using `Screen.AllScreens`. `h264Available` reflects whether `H264Encoder.IsAvailable` is true — i.e. whether FFmpeg DLLs loaded successfully and at least one supported codec (NVENC, AMF, QSV, or libx264) was found. The frontend uses this flag to enable or disable the H.264 quality button.
-
----
-
-## SignalR Hubs
+## SignalR Hub
 
 ### `ChatHub` — `/hubs/chat`
 
@@ -285,203 +263,66 @@ Broadcasting back to the sender (instead of all-except-sender) is intentional: t
 
 ---
 
-### `ScreenHub` — `/hubs/screen`
+## Screen socket — `/ws/screen` (`Screens/`)
 
-```csharp
-public sealed class ScreenHub(ScreenClientTracker tracker, RemoteInputService input) : Hub
-```
+A plain WebSocket. Viewers send small JSON commands. The server sends JSON text messages, and video and sound as binary messages. SignalR isn't used here because it would add base64 overhead and offers no control over a slow viewer's queue.
 
-**`OnConnectedAsync`** — calls `tracker.Increment()`. The capture loop in `ScreenCaptureService` only runs when `ConnectionCount > 0`, so connecting a client starts the stream.
+### Commands from the viewer (`ScreenSocket`)
 
-**`OnDisconnectedAsync`** — calls `tracker.Decrement()`. When the last client disconnects the capture loop pauses (saves CPU).
+The first message must be `{"t":"auth","token":"..."}` and arrive within 10 seconds, otherwise the socket is closed.
 
-**`SelectScreen(int index)`** — sets `tracker.ScreenIndex` if the index is within bounds. The capture service reads this on every frame, so switching monitors takes effect on the next captured frame.
-
-**`SelectMode(string mode)`** — switches the active stream mode. Accepts `"h264"` or anything else (falls back to `"jpeg"`). When switching to H.264, also calls `tracker.RequestKeyframe()` so the first packet sent to the client contains an IDR frame (necessary for the WebCodecs decoder to configure itself from the codec string embedded in the SPS NAL).
-
-**Remote control methods** (called by the phone):
-
-| Method | Parameters | Action |
+| `t` | Fields | Effect |
 |---|---|---|
-| `MouseMove` | `ratioX: double, ratioY: double` | Moves the mouse cursor. Coordinates are 0–1 ratios relative to the selected screen |
-| `MouseButton` | `button: int, down: bool` | Presses or releases a mouse button (0=left, 1=right, 2=middle) |
-| `MouseScroll` | `delta: int` | Scrolls the mouse wheel. Positive = scroll up, negative = scroll down. Use multiples of 120 (Windows WHEEL_DELTA) |
-| `KeyType` | `text: string` | Types a string of Unicode characters using `KEYEVENTF_UNICODE` SendInput |
-| `KeyPress` | `vk: ushort` | Presses and releases a virtual key (e.g. 0x1B = Esc, 0x0D = Enter) |
+| `mode` | `mode`: `h264`, `jpeg`, `none` | Which video this viewer wants. `none` pauses it, e.g. for a hidden tab |
+| `keyframe` | | Asks for a picture that decoding can start from |
+| `screen` | `index` | Changes the display, for everyone |
+| `quality` | `quality`: `smooth`, `balanced`, `sharp` | Changes the quality, for everyone |
+| `audio` | `on` | PC sound on or off |
+| `ping` | `id` | Answered with `pong`, to measure network delay |
+| `move` | `x`, `y` (0–1 across the display) | Moves the pointer |
+| `button` | `button` (0 left, 1 right, 2 middle), `down` | Presses or releases a button |
+| `click` | `button`, optional `x`, `y` | Press and release, moving first if a position is given |
+| `wheel` | `dx`, `dy` (120 = one notch) | Scrolls |
+| `text` | `text` | Types text |
+| `key` | `vk`, `mods` | Presses a key with modifiers held, e.g. Ctrl+C |
 
-**Client events to listen for:**
-- `"ReceiveFrame"` — `(base64Jpeg: string)` — broadcast by `ScreenCaptureService` in JPEG mode
-- `"ReceiveH264Frame"` — `(base64Data: string, isKeyFrame: boolean, codecString: string | null)` — broadcast in H.264 mode. `codecString` is only non-null on keyframes and contains the WebCodecs codec identifier (e.g. `"avc1.640028"`).
+Buttons still held when a viewer disconnects are released, so a lost connection can't leave the PC mid-drag.
+
+### Messages from the server
+
+- `{"t":"state", ...}` — displays, selected display, quality, `h264Available`. Sent on connect and after every change.
+- Capture method, encoder and timings, once a second.
+- Binary packets: a 16-byte header, then the data. The layout is documented in `FramePacket.cs` and mirrored in the client's `screen/connection.ts`; change both together.
+
+### Capture (`ScreenStreamService`, `ScreenGrabber`)
+
+One dedicated thread captures, encodes and queues frames while someone is watching.
+
+- `ScreenGrabber` uses **DXGI Desktop Duplication** (`DesktopDuplicator`) and switches to **GDI** (`Gdi.cs`) when duplication isn't possible for a display.
+- H.264 is sent at a constant rate even when nothing changes, because browser video buffers stall on gaps. An unchanged picture costs only a few bytes.
+- JPEG is sent only when the picture changed, at most 30 times a second.
+- When capture fails (lock screen, for example), it retries every second.
+
+### Quality (`StreamQuality`)
+
+| Name | Longest side | Frame rate | H.264 bit rate |
+|---|---|---|---|
+| `smooth` | 1280 | 60 | 6 Mbps |
+| `balanced` | 1920 | 30 | 8 Mbps |
+| `sharp` | 2560 | 30 | 16 Mbps |
+
+### Encoding (`H264Encoder`, `LowDelaySps`, `JpegFrameEncoder`)
+
+- `H264Encoder` uses the first encoder that opens: NVENC, AMF, QSV or libx264. It reopens when the size, frame rate or bit rate changes.
+- `LowDelaySps` marks the stream as having no reordered frames. Without that, browsers hold several frames back before showing any.
+
+### Slow viewers (`ScreenClient`)
+
+Each viewer has its own send queue. A viewer that can't keep up skips frames and resumes from a new keyframe, so it doesn't fall further behind or slow others down.
 
 ---
 
 ## Services
-
-### `StreamMode` (`Services/StreamMode.cs`)
-
-```csharp
-public enum StreamMode { Jpeg, H264 }
-```
-
-Shared enum used by `ScreenClientTracker` and `ScreenCaptureService` to coordinate which encoding mode is active.
-
----
-
-### `ScreenClientTracker`
-
-```csharp
-public sealed class ScreenClientTracker
-{
-    private int _count;       // connection count
-    private int _screenIndex; // selected monitor index
-    private int _streamMode;  // StreamMode enum value (int for Interlocked)
-    private int _forceKeyframe; // 0/1 flag
-}
-```
-
-Thread-safe using `Interlocked` operations. Shared between `ScreenHub` (which increments/decrements, sets index, sets mode) and `ScreenCaptureService` (which reads all values). Because both classes receive it via DI as a singleton, they share the same instance.
-
-```csharp
-public StreamMode StreamMode => (StreamMode)Volatile.Read(ref _streamMode);
-public void SetStreamMode(StreamMode mode) => Interlocked.Exchange(ref _streamMode, (int)mode);
-public void RequestKeyframe() => Interlocked.Exchange(ref _forceKeyframe, 1);
-public bool ConsumeForceKeyframe() => Interlocked.Exchange(ref _forceKeyframe, 0) == 1;
-```
-
-`ConsumeForceKeyframe()` uses an atomic exchange: it reads the flag and clears it in one operation, preventing two encode calls from both seeing a pending keyframe request.
-
----
-
-### `ScreenCaptureService`
-
-A `BackgroundService` that runs a continuous loop for the lifetime of the application.
-
-#### Loop logic
-
-```
-while not cancelled:
-    if ConnectionCount > 0:
-        try:
-            capture bitmap
-            if StreamMode == H264 and h264.IsAvailable:
-                h264.Initialize(width, height)     ← no-op if already initialized at same size
-                if ConsumeForceKeyframe: h264.ForceNextKeyframe()
-                frame = h264.Encode(bitmap)
-                if frame != null:
-                    hub.Clients.All.SendAsync("ReceiveH264Frame", base64, isKeyFrame, codecString)
-            else:
-                base64 = JpegEncode(bitmap)
-                hub.Clients.All.SendAsync("ReceiveFrame", base64)
-        catch:
-            log warning once
-            sleep 5 seconds   ← back-off on error (e.g. if running in Session 0)
-    else:
-        sleep 100ms           ← idle when no clients connected
-```
-
-No artificial FPS cap. Both JPEG and H.264 paths run as fast as encoding + SignalR queuing allows.
-
-#### `CaptureFrame(screenIndex)`
-
-1. **Select screen** — `Screen.AllScreens[screenIndex]`, fallback to `Screen.PrimaryScreen` if index is out of range.
-2. **Get bounds** — `screen.Bounds` returns physical pixel rectangle thanks to `PerMonitorV2` DPI mode. For multi-monitor setups, `bounds.X/Y` is the screen's position within the virtual desktop (not always zero).
-3. **Create bitmap** — `new Bitmap(bounds.Width, bounds.Height, Format32bppRgb)`
-4. **Capture** — `Graphics.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, SourceCopy)`. `bounds.Location` is the top-left corner of the screen in virtual desktop coordinates.
-5. **Draw cursor** — calls `DrawCursor(bitmap, bounds)`.
-6. **Scale if needed** — if width > 1920px, `ScaleToWidth(bitmap, 1920)` using high-quality bicubic interpolation. This caps bandwidth for 4K screens while keeping the content readable on a phone.
-7. **Encode** — JPEG (quality 60, base64) or H.264 depending on active mode.
-
-#### `DrawCursor(bitmap, screenBounds)`
-
-Uses P/Invoke:
-- `GetCursorInfo(out CursorInfo)` — gets cursor position in virtual desktop coordinates and the cursor handle.
-- Converts position to bitmap-relative coordinates: `x = cursorX - screenBounds.X`, `y = cursorY - screenBounds.Y`.
-- If the cursor is outside this screen's bounds, returns without drawing (cursor is on a different monitor).
-- `DrawIconEx(hdc, x, y, hCursor, 0, 0, 0, IntPtr.Zero, DI_NORMAL)` — draws the actual current cursor shape (arrow, I-beam, resize handles, etc.) directly onto the bitmap using GDI.
-
-The cursor is baked into the frame rather than sent as a separate overlay. This avoids any synchronization complexity between the frame and cursor position on the client.
-
-#### `ScaleToWidth(source, targetWidth)`
-
-Creates a new bitmap at `targetWidth × (height * targetWidth/width)` and draws the source onto it with `InterpolationMode.HighQualityBicubic`. The original bitmap is not modified.
-
----
-
-### `H264Encoder`
-
-An `unsafe` singleton service wrapping FFmpeg codec context lifecycle and per-frame encoding.
-
-#### Fields
-
-```csharp
-private AVCodecContext* _ctx;
-private AVFrame*        _frame;
-private AVPacket*       _pkt;
-private SwsContext*     _swsCtx;
-private int             _width, _height;
-private long            _pts;
-private int             _forceKeyframe;   // interlocked 0/1
-private byte[]?         _extraData;       // cached Annex-B SPS/PPS from ctx->extradata
-private string?         _cachedCodecString;
-```
-
-#### `IsAvailable`
-
-Set in the constructor by probing `ffmpeg.avcodec_version()`. If the FFmpeg DLLs are not present, this call throws `DllNotFoundException` and `IsAvailable` is set to `false`. The rest of the service is never used in that case.
-
-#### `Initialize(width, height, fps = 30)`
-
-No-op if already initialized at the same dimensions. Otherwise frees the existing context and tries codecs in order:
-
-1. `h264_nvenc` (NVIDIA GPU)
-2. `h264_amf` (AMD GPU)
-3. `h264_qsv` (Intel Quick Sync)
-4. `libx264` (software fallback)
-
-For each, creates an `AVCodecContext`, sets common parameters (`width`, `height`, `pix_fmt = YUV420P`, `bit_rate = 3Mbps`, `gop_size = fps`, `max_b_frames = 0`), applies codec-specific low-latency options:
-
-| Codec | Options |
-|---|---|
-| `libx264` | `preset=ultrafast, tune=zerolatency` |
-| `h264_nvenc` | `preset=p1, tune=ull, delay=0` |
-| `h264_amf` | `usage=ultralowlatency, quality=speed` |
-| `h264_qsv` | `preset=veryfast, low_delay_brc=1` |
-
-Then calls `avcodec_open2`. If it fails, the context is freed and the next codec is tried. First successful open wins.
-
-After `avcodec_open2`, the SPS/PPS bytes are read from `ctx->extradata`. Hardware encoders (NVENC, AMF) store the parameter sets here in AVCC format instead of inlining them in keyframe packets. `ToAnnexB()` converts AVCC to Annex-B (prepends `00 00 00 01` start codes). The Annex-B bytes are cached in `_extraData` and the codec string (`avc1.PPCCLL`) is extracted and cached in `_cachedCodecString`.
-
-#### `Encode(Bitmap)`
-
-1. LockBits the bitmap as `Format32bppRgb`.
-2. Calls `sws_scale` to convert BGR0 → YUV420P into `_frame`.
-3. If `_forceKeyframe` is set (atomically consumed), sets `_frame->pict_type = AVPictureType.I`.
-4. Sends frame to encoder via `avcodec_send_frame`.
-5. Receives packet via `avcodec_receive_packet`. Returns `null` if the encoder is still buffering (EAGAIN).
-6. On keyframes: checks if the packet already contains an SPS NAL (`HasSps`). If not (hardware encoder case), prepends `_extraData`. This guarantees every keyframe sent to the frontend contains the SPS/PPS needed for WebCodecs to configure the decoder.
-7. Returns an `H264Frame(data, isKeyFrame, codecString)`.
-
-#### `HasSps(byte[])`
-
-Scans for Annex-B start codes (`00 00 00 01` or `00 00 01`) and checks if the following NAL type byte has type 7 (SPS).
-
-#### `ToAnnexB(byte[])`
-
-Detects whether the input is already Annex-B (starts with `00 00`) or is in AVCC format (starts with `01`). For AVCC: reads the SPS count, then each SPS unit (length-prefixed), writes each as Annex-B with a 4-byte start code. Then reads the PPS units the same way.
-
-#### `ExtractCodecString(byte[])`
-
-Finds the SPS NAL in Annex-B data, reads bytes at `nalOffset+1`, `+2`, `+3` (profile_idc, profile_compatibility, level_idc), and formats them as `"avc1.{XX}{XX}{XX}"` (uppercase hex). This is the codec string required by the WebCodecs `VideoDecoder.configure()` call.
-
-#### `H264Frame` record
-
-```csharp
-public sealed record H264Frame(byte[] Data, bool IsKeyFrame, string? CodecString);
-```
-
-`CodecString` is non-null only on keyframes and only when the SPS is available. The frontend only calls `decoder.configure()` when it receives a keyframe with a non-null codec string.
-
----
 
 ### `ChatLogService`
 
@@ -551,15 +392,15 @@ Sends `MOUSEEVENTF_LEFTDOWN/UP`, `RIGHTDOWN/UP`, or `MIDDLEDOWN/UP` based on the
 
 #### Mouse scroll (`MouseScroll`)
 
-Sends `MOUSEEVENTF_WHEEL` with `mouseData` set to `delta`. Windows uses 120 as one scroll "click" (`WHEEL_DELTA`). Positive = scroll up, negative = scroll down.
+Sends `MOUSEEVENTF_WHEEL` for vertical and `MOUSEEVENTF_HWHEEL` for horizontal scrolling. Windows uses 120 as one notch (`WHEEL_DELTA`).
 
 #### Text typing (`TypeText`)
 
-For each character in the string, sends a key-down/key-up pair using `KEYEVENTF_UNICODE` with `wScan` set to the character's codepoint. No virtual key code is needed — Unicode input bypasses the keyboard layout. Works for any Unicode character including non-ASCII.
+Sends each character with `KEYEVENTF_UNICODE`, which bypasses the keyboard layout and works for any language. Line breaks and tabs are sent as real Enter and Tab presses, because many programs ignore them as Unicode input.
 
-#### Virtual key press (`KeyPress`)
+#### Key press (`KeyPress`)
 
-Sends a key-down/key-up pair using the provided virtual key code (`wVk`). Used for special keys that don't have Unicode equivalents: Escape (0x1B), Tab (0x09), Enter (0x0D), Backspace (0x08), arrow keys (0x25–0x28), Delete (0x2E).
+Holds the given modifiers, presses and releases the key, then releases the modifiers. Scan codes are included, and keys such as the arrows and Delete carry the extended-key flag.
 
 #### P/Invoke structures
 

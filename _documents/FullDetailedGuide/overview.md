@@ -8,10 +8,10 @@ RemoteLink is a local-network tool that lets a phone (or any browser on the same
 
 | Feature | Description |
 |---|---|
-| **Chat** | Real-time bidirectional messaging between PC and phone, with per-day log persistence |
+| **Chat** | Real-time messaging between PC and phone, with per-day logs. Line breaks are kept; tapping a message copies it |
 | **Files** | Upload files from phone to PC, download files from PC to phone |
-| **Screen** | Live screen stream from PC to phone at unlimited FPS. Two modes: **JPEG** (always available, lower latency on local networks) and **H.264** (available when FFmpeg is present and browser supports WebCodecs over HTTPS) |
-| **Remote Control** | Phone can move the mouse, click, scroll, and type on the PC |
+| **Screen** | Live stream of any connected display, up to 60 fps, with optional PC sound. H.264 on plain HTTP as well as HTTPS, with JPEG as fallback |
+| **Remote Control** | Mouse, scrolling, dragging, typing and shortcuts, from touch or from a PC's own mouse and keyboard |
 
 ---
 
@@ -22,8 +22,8 @@ RemoteLink is a local-network tool that lets a phone (or any browser on the same
 |---|---|
 | Runtime | .NET 10, Windows only (`net10.0-windows`) |
 | Web framework | ASP.NET Core 10 (MVC + Kestrel) |
-| Real-time | ASP.NET Core SignalR |
-| Screen capture | `System.Drawing` (GDI+) + Windows Forms (`Screen`, `Graphics`) |
+| Real-time | SignalR for chat, a plain WebSocket for the screen |
+| Screen capture | DXGI Desktop Duplication (`Vortice.Direct3D11`, `Vortice.DXGI`), falling back to GDI |
 | H.264 encoding | `Sdcb.FFmpeg 7.0.0` + `Sdcb.FFmpeg.runtime.windows-x64 7.1.0` (bundles FFmpeg 7.x DLLs via NuGet) |
 | Input simulation | `user32.dll SendInput` via P/Invoke |
 | Logging | RunamiLogger (local NuGet package) |
@@ -35,8 +35,8 @@ RemoteLink is a local-network tool that lets a phone (or any browser on the same
 | Framework | React 19 + TypeScript |
 | Build tool | Vite 8 + Rolldown |
 | HTTP client | Axios |
-| Real-time client | `@microsoft/signalr` |
-| H.264 decode | Browser WebCodecs API (`VideoDecoder`) — requires HTTPS |
+| Real-time client | `@microsoft/signalr` (chat), browser `WebSocket` (screen) |
+| H.264 playback | WebCodecs on HTTPS/localhost, Media Source Extensions on plain HTTP |
 | Styling | Plain CSS custom properties (no CSS framework) |
 
 ---
@@ -44,41 +44,26 @@ RemoteLink is a local-network tool that lets a phone (or any browser on the same
 ## Architecture at a Glance
 
 ```
-Phone browser
-    │
-    │  HTTP / WebSocket  (same port — Kestrel serves everything)
-    │
-    ▼
-┌─────────────────────────────────────────────────────┐
-│                   ASP.NET Core 10                   │
-│                                                     │
-│  Kestrel  →  Static files (wwwroot/*)               │
-│             ↓                                       │
-│  Middleware (auth token check on /api/*)            │
-│             ↓                                       │
-│  MVC Controllers          SignalR Hubs              │
-│  ┌──────────────┐         ┌──────────────────────┐  │
-│  │ AuthCtrl     │         │ ChatHub              │  │
-│  │ FilesCtrl    │         │   SendMessage()      │  │
-│  │ ChatCtrl     │         │ ScreenHub            │  │
-│  │ ScreenCtrl   │         │   SelectScreen()     │  │
-│  └──────────────┘         │   SelectMode()       │  │
-│                           │   MouseMove()        │  │
-│  Services (singletons)    │   MouseButton()      │  │
-│  ┌──────────────────────┐ │   MouseScroll()      │  │
-│  │ ChatLogService       │ │   KeyType()          │  │
-│  │ ScreenClientTracker  │ │   KeyPress()         │  │
-│  │ RemoteInputService   │ └──────────────────────┘  │
-│  │ ScreenCaptureService │ ← BackgroundService        │
-│  │ H264Encoder          │ ← Singleton                │
-│  └──────────────────────┘                           │
-└─────────────────────────────────────────────────────┘
-            │
-            │  Reads desktop / sends input
-            ▼
-       Windows Desktop
-  (GDI+ screen capture, user32 SendInput, FFmpeg H.264)
+Browser (phone or PC)
+   │  one port, served by Kestrel
+   ├── GET  /              static files (wwwroot)
+   ├── HTTP /api/*         AuthController, FilesController, ChatController
+   ├── WS   /hubs/chat     ChatHub ── ChatLogService
+   └── WS   /ws/screen     ScreenSocket
+                             │  commands in: display, quality, mouse, keys
+                             │  packets out: video, audio, state, stats
+                             ▼
+                          ScreenSessions (who is watching, which display, what quality)
+                             │
+            ┌────────────────┼──────────────────────┐
+            ▼                ▼                      ▼
+   ScreenStreamService   AudioCaptureService   RemoteInputService
+   ScreenGrabber         (WASAPI loopback)     (SendInput)
+   (DXGI or GDI)
+     → H264Encoder / JpegFrameEncoder
 ```
+
+There is one capture pipeline. Changing the display or quality changes it for everyone who is watching.
 
 ---
 
@@ -90,8 +75,8 @@ All traffic goes through a single port (default `5120`). Kestrel handles:
 - `GET /assets/*` → static JS/CSS bundles
 - `POST /api/auth/login` → unauthenticated, returns token
 - `GET|POST|DELETE /api/*` → requires Bearer token
-- `WS /hubs/chat` → SignalR chat hub
-- `WS /hubs/screen` → SignalR screen hub
+- `WS /hubs/chat` → SignalR chat hub, requires the token
+- `WS /ws/screen` → screen video, sound and remote control; the first message must carry the token
 
 ---
 
@@ -114,18 +99,27 @@ RemoteLink/
 │   ├── Controllers/
 │   │   ├── AuthController.cs
 │   │   ├── FilesController.cs
-│   │   ├── ChatController.cs
-│   │   └── ScreenController.cs
+│   │   └── ChatController.cs
 │   ├── Hubs/
-│   │   ├── ChatHub.cs
-│   │   └── ScreenHub.cs
+│   │   └── ChatHub.cs
+│   ├── Screens/                      ← everything behind /ws/screen
+│   │   ├── ScreenSocket.cs           ← protocol: auth, commands
+│   │   ├── ScreenSessions.cs         ← shared state
+│   │   ├── ScreenClient.cs           ← one viewer's send queue
+│   │   ├── ScreenStreamService.cs    ← capture thread
+│   │   ├── ScreenGrabber.cs          ← DXGI, or GDI when DXGI can't
+│   │   ├── DesktopDuplicator.cs
+│   │   ├── Gdi.cs
+│   │   ├── H264Encoder.cs
+│   │   ├── LowDelaySps.cs
+│   │   ├── JpegFrameEncoder.cs
+│   │   ├── StreamQuality.cs
+│   │   └── FramePacket.cs            ← binary packet layout
 │   ├── Services/
+│   │   ├── AccessToken.cs
+│   │   ├── AudioCaptureService.cs
 │   │   ├── ChatLogService.cs
-│   │   ├── ScreenCaptureService.cs
-│   │   ├── ScreenClientTracker.cs
-│   │   ├── RemoteInputService.cs
-│   │   ├── H264Encoder.cs            ← FFmpeg-based H.264 encoder
-│   │   └── StreamMode.cs             ← enum: Jpeg | H264
+│   │   └── RemoteInputService.cs
 │   ├── Options/
 │   │   └── RemoteLinkOptions.cs
 │   ├── Program.cs
@@ -133,17 +127,11 @@ RemoteLink/
 │   └── RemoteLink.Api.csproj
 └── RemoteLink.Client/                ← frontend source
     ├── src/
-    │   ├── api/
-    │   │   ├── auth.ts
-    │   │   ├── client.ts
-    │   │   ├── chat.ts
-    │   │   ├── files.ts
-    │   │   └── screen.ts
-    │   ├── components/
-    │   │   ├── Login.tsx
-    │   │   ├── Chat.tsx
-    │   │   ├── Files.tsx
-    │   │   └── Screen.tsx
+    │   ├── api/                      ← auth, client, chat, files
+    │   ├── components/               ← Login, MainMenu, Chat, ChatHistory, MessageList, Files,
+    │   │                               Screen, ScreenSettings, ScreenKeyboard, Icon, Emblem, ConfirmButton
+    │   ├── lib/                      ← arrowKeys, clipboard, device, useAppHeight, useChat
+    │   ├── screen/                   ← session, connection, renderers, h264, audio, view, gestures, keys
     │   ├── App.tsx
     │   ├── main.tsx
     │   └── index.css
@@ -155,7 +143,7 @@ RemoteLink/
 
 ## Why Task Scheduler (not IIS)
 
-The screen capture feature uses `Graphics.CopyFromScreen` which requires access to the interactive Windows desktop (Session 1). IIS worker processes (`w3wp.exe`) run in **Session 0** — a headless, isolated session with no access to the display. Attempting to capture in Session 0 throws `"The handle is invalid"`.
+Screen capture requires access to the interactive Windows desktop (Session 1). IIS worker processes (`w3wp.exe`) run in **Session 0** — a headless, isolated session with no access to the display. Attempting to capture in Session 0 throws `"The handle is invalid"`.
 
 Task Scheduler with **"Run only when user is logged on"** starts the process directly in the user's interactive session (Session 1+), giving it full desktop access. **"Run with highest privileges"** must NOT be checked — elevated processes are also restricted from GDI desktop surfaces.
 
@@ -163,16 +151,16 @@ Task Scheduler with **"Run only when user is logged on"** starts the process dir
 
 ---
 
-## H.264 Mode — Requirements and Limitations
+## How the picture reaches the browser
 
-H.264 streaming is an optional mode layered on top of the always-available JPEG stream.
+Phones open RemoteLink as `http://<pc-ip>:5120`. Browsers treat that as an insecure page and hide some features from it, including WebCodecs (`VideoDecoder`) and `navigator.clipboard`. The client picks the best method that works:
 
-**Server-side requirements:**
-- `Sdcb.FFmpeg.runtime.windows-x64` NuGet package must be present (it bundles FFmpeg DLLs into the publish output automatically).
-- `H264Encoder.IsAvailable` is checked on startup by probing `ffmpeg.avcodec_version()`. If the DLLs are missing, H.264 is silently disabled and the `/api/screen/monitors` response includes `"h264Available": false`.
+| Method | Where it works | Notes |
+|---|---|---|
+| WebCodecs | HTTPS or localhost | Lowest delay |
+| Media Source (`<video>`) | Plain HTTP too | How phones on the LAN normally get H.264 |
+| JPEG | Everywhere | Uses the most bandwidth |
 
-**Client-side requirements:**
-- **HTTPS or localhost only** — the browser WebCodecs API (`VideoDecoder`) is restricted to secure contexts. If the app is served over plain HTTP on a local IP, `VideoDecoder` is undefined and the H.264 button is disabled with a tooltip explaining the requirement.
-- **Chrome (or Chromium-based)** recommended. Firefox does not support WebCodecs as of 2026.
+If a method fails, or shows nothing within 5 seconds, the client moves to the next one. **Screen settings → Video format → JPEG** forces JPEG. The bottom of Screen settings shows which method is in use, and whether the PC captures with DXGI or GDI.
 
-**Performance note:** On a fast local network, JPEG typically has lower end-to-end latency than H.264 because JPEG requires no JS-side decode step. H.264 is useful when bandwidth is limited (e.g. remote access via HTTPS tunnel).
+H.264 needs the FFmpeg DLLs, which `Sdcb.FFmpeg.runtime.windows-x64` adds to the publish output, and one working encoder (NVENC, AMF, QSV or libx264). Without them the server reports `h264Available: false` and viewers get JPEG.
