@@ -12,7 +12,7 @@ const ENTRIES: Entry[] = [
   { id: 'files', label: 'Files', emblem: 'files', href: '#files', about: 'Send files to the PC, or take some with you.' },
   { id: 'screen', label: 'Screen', emblem: 'screen', href: '#screen', about: 'Watch the PC’s screen and control it from here.' },
   { id: 'send', label: 'Send files', emblem: 'send', about: 'Pick files on this device and send them to the PC.' },
-  { id: 'days', label: 'Earlier days', emblem: 'days', href: '#days', about: 'Look back at messages from earlier days.' },
+  { id: 'days', label: 'History', emblem: 'days', href: '#days', about: 'Search and filter everything you’ve sent.' },
   { id: 'exit', label: 'Sign out', emblem: 'exit', about: 'Leave RemoteLink on this device.' },
 ];
 

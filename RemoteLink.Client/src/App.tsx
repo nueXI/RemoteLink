@@ -21,7 +21,8 @@ const POCKETS: { id: Page; label: string; icon: IconName }[] = [
   { id: 'screen', label: 'Screen', icon: 'screen' },
 ];
 
-const pageFromUrl = (): Page => PAGES.find((p) => `#${p}` === location.hash) ?? 'menu';
+/** Addresses look like #chat, or #days/2026-12-26/3 and #days?q=words for the pages that have more to say. */
+const pageOf = (hash: string): Page => PAGES.find((p) => p === /^#(\w+)/.exec(hash)?.[1]) ?? 'menu';
 
 export default function App() {
   const token = useSyncExternalStore(onTokenChange, getToken);
@@ -30,14 +31,15 @@ export default function App() {
 }
 
 function Main() {
-  const [page, setPage] = useState<Page>(pageFromUrl);
+  const [hash, setHash] = useState(location.hash);
+  const page = pageOf(hash);
   const chat = useChat();
   const [seen, setSeen] = useState<number | null>(null);
   const pickFiles = useRef<() => void>(null);
   const me = isPhone ? 'Phone' : 'PC';
 
   useEffect(() => {
-    const onHash = () => setPage(pageFromUrl());
+    const onHash = () => setHash(location.hash);
     addEventListener('hashchange', onHash);
     return () => removeEventListener('hashchange', onHash);
   }, []);
@@ -57,7 +59,7 @@ function Main() {
       {page !== 'menu' && (
         <nav className="nav" aria-label="Main">
           {POCKETS.map(({ id, label, icon }) => (
-            <a key={id} href={`#${id}`} className="pocket" aria-current={page === id ? 'page' : undefined}>
+            <a key={id} href={`#${id}`} className="pocket" aria-current={page === id || (page === 'days' && id === 'chat') ? 'page' : undefined}>
               <span className="pocket-icon">
                 <Icon name={icon} />
                 {id === 'chat' && unread > 0 && <span className="badge" aria-label={`${unread} unread`}>{unread}</span>}
@@ -73,7 +75,7 @@ function Main() {
         {/* Chat drafts and running uploads survive switching pages. The screen stream should not. */}
         <div className="page" hidden={page !== 'chat'}><Chat me={me} chat={chat} active={page === 'chat'} /></div>
         <div className="page" hidden={page !== 'files'}><Files active={page === 'files'} pickRef={pickFiles} /></div>
-        {page === 'days' && <div className="page"><ChatHistory me={me} /></div>}
+        {page === 'days' && <div className="page"><ChatHistory me={me} route={hash.slice('#days'.length)} /></div>}
         {page === 'screen' && <div className="page"><Screen /></div>}
       </main>
     </div>

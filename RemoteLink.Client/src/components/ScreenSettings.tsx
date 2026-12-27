@@ -3,6 +3,7 @@ import { isTouch } from '../lib/device';
 import type { Quality } from '../screen/connection';
 import type { ScreenSession, Snapshot } from '../screen/session';
 import Icon from './Icon';
+import Option from './Option';
 
 const RENDERER_NAMES = { webcodecs: 'H.264, direct', mse: 'H.264, video player', jpeg: 'JPEG images' };
 
@@ -50,8 +51,6 @@ export default function ScreenSettings({ session, snapshot, onClose }: Props) {
     scroll: settings.naturalScroll ? 'The page moves the way your fingers do.' : 'The page moves the opposite way to your fingers.',
     rotate: 'Turns the picture, for when your phone won’t turn by itself.',
   };
-  const shared = { current: row, onSelect: setRow };
-
   return (
     <>
       <div className="sheet-backdrop" onClick={onClose} />
@@ -79,19 +78,19 @@ export default function ScreenSettings({ session, snapshot, onClose }: Props) {
             </label>
           )}
           {server && (
-            <Option<Quality> {...shared} row="quality" label="Picture" value={server.quality} onChange={(quality) => session.selectQuality(quality)}
+            <Option<Quality> selected={row === 'quality'} onSelect={() => setRow('quality')} label="Picture" value={server.quality} onChange={(quality) => session.selectQuality(quality)}
               choices={[['smooth', 'Smooth'], ['balanced', 'Balanced'], ['sharp', 'Sharp']]} />
           )}
-          <Option {...shared} row="video" label="Video" value={settings.video} onChange={(video) => session.update({ video })}
+          <Option selected={row === 'video'} onSelect={() => setRow('video')} label="Video" value={settings.video} onChange={(video) => session.update({ video })}
             choices={[['auto', 'Automatic'], ['jpeg', 'JPEG']]} />
           {isTouch && (
             <>
-              <Option {...shared} row="pointer" label="Touch" value={settings.pointerMode} onChange={(pointerMode) => session.update({ pointerMode })}
+              <Option selected={row === 'pointer'} onSelect={() => setRow('pointer')} label="Touch" value={settings.pointerMode} onChange={(pointerMode) => session.update({ pointerMode })}
                 choices={[['trackpad', 'Trackpad'], ['touch', 'Touchscreen']]} />
-              <Option {...shared} row="scroll" label="Scrolling" value={settings.naturalScroll ? 'natural' : 'reversed'}
+              <Option selected={row === 'scroll'} onSelect={() => setRow('scroll')} label="Scrolling" value={settings.naturalScroll ? 'natural' : 'reversed'}
                 onChange={(value) => session.update({ naturalScroll: value === 'natural' })}
                 choices={[['natural', 'With fingers'], ['reversed', 'Reversed']]} />
-              <Option {...shared} row="rotate" label="Sideways" value={snapshot.rotated ? 'on' : 'off'} onChange={(value) => session.setRotated(value === 'on')}
+              <Option selected={row === 'rotate'} onSelect={() => setRow('rotate')} label="Sideways" value={snapshot.rotated ? 'on' : 'off'} onChange={(value) => session.setRotated(value === 'on')}
                 choices={[['off', 'Off'], ['on', 'On']]} />
             </>
           )}
@@ -114,25 +113,5 @@ export default function ScreenSettings({ session, snapshot, onClose }: Props) {
         </p>
       </div>
     </>
-  );
-}
-
-interface OptionProps<T> {
-  row: Row; label: string; value: T; choices: [T, string][]; onChange: (value: T) => void;
-  current: Row; onSelect: (row: Row) => void;
-}
-
-/** One line of the options list. The line last touched is highlighted and explained below the list. */
-function Option<T extends string>({ row, label, value, choices, onChange, current, onSelect }: OptionProps<T>) {
-  return (
-    <div className="option" role="group" aria-label={label} data-selected={current === row || undefined}
-      onFocus={() => onSelect(row)} onPointerDown={() => onSelect(row)}>
-      <span className="option-label">{label}</span>
-      <span className="option-choices">
-        {choices.map(([choice, text]) => (
-          <button type="button" key={choice} aria-pressed={choice === value} onClick={() => onChange(choice)}>{text}</button>
-        ))}
-      </span>
-    </div>
   );
 }

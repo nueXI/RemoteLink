@@ -37,8 +37,8 @@ export function useChat() {
       });
     };
 
-    connection.on('ReceiveMessage', (sender: string, message: string, timestamp: string) =>
-      setMessages((current) => [...current, { sender, message, timestamp }]));
+    connection.on('ReceiveMessage', (sender: string, message: string, timestamp: string, file?: string | null) =>
+      setMessages((current) => [...current, { sender, message, timestamp, file }]));
     connection.onreconnecting(() => setStatus('connecting'));
     connection.onreconnected(() => { setStatus('connected'); void sync(); });
     start();
@@ -54,7 +54,11 @@ export function useChat() {
     await connectionRef.current!.invoke('SendMessage', sender, text);
   }, []);
 
-  return { messages, status, send };
+  const sendFile = useCallback(async (sender: string, file: string, text: string) => {
+    await connectionRef.current!.invoke('SendFile', sender, file, text);
+  }, []);
+
+  return { messages, status, send, sendFile };
 }
 
-const key = (m: ChatMessage) => `${m.timestamp}|${m.sender}|${m.message}`;
+const key = (m: ChatMessage) => `${m.timestamp}|${m.sender}|${m.message}|${m.file ?? ''}`;

@@ -4,8 +4,10 @@ A local-network web tool for PC↔phone file transfer, real-time messaging, and 
 
 ## Features
 
-- **File transfer** — upload from phone to PC, download from PC to phone
-- **Real-time chat** — bidirectional messaging via SignalR with persistent daily chat logs; keeps line breaks, tap a message to copy it
+- **File transfer** — upload from phone to PC, download from PC to phone, with search, sorting and filters by kind
+- **Previews** — thumbnails, and a full-window viewer for pictures, video, music, PDF, text, code, CSV and zip contents
+- **Real-time chat** — bidirectional messaging via SignalR with persistent daily chat logs; keeps line breaks, tap a message to copy it, attach, paste or drop files
+- **Chat search** — find in today's chat, or search every day by words, sender, date, links, files or multi-line messages
 - **Screen viewing & control** — live H.264 stream of any connected display, with touch, mouse and keyboard control and optional PC sound
 - **Any screen size** — phone (upright and sideways), tablet and desktop layouts, light and dark
 - **Simple auth** — single password configured in `appsettings.json`
@@ -32,6 +34,14 @@ On a PC, click the picture and use your mouse and keyboard as usual.
 
 In chat, Enter sends on a PC and Shift+Enter starts a new line. On a phone, Enter starts a new line and the send button sends.
 
+## Search and previews
+
+- Several words must all appear, in any order. Put words in quotes to keep them together: `"cabin invoice"`.
+- In chat search, Enter goes to the older match and Shift+Enter to the newer one.
+- In the viewer, use the left and right arrow keys, or swipe pictures, to go to the next file. Pinch, scroll or double-tap to zoom.
+- Uploading a file whose name is taken keeps both: the new one becomes `name (2).ext`.
+- HEIC photos and some video formats need the matching codec from the Microsoft Store on the PC. Without it the file can still be downloaded.
+
 ## Tech Stack
 
 | Layer | Technology |
@@ -40,6 +50,7 @@ In chat, Enter sends on a PC and Shift+Enter starts a new line. On a phone, Ente
 | Frontend | React + TypeScript + Vite |
 | Screen capture | DXGI Desktop Duplication (Vortice), falling back to GDI |
 | Screen video | FFmpeg H.264 (Sdcb.FFmpeg) over a WebSocket; JPEG as fallback |
+| Previews | Windows' own picture, PDF and thumbnail engines (WinRT) |
 | Logging | RunamiLogger (local NuGet package) |
 | Hosting | Windows Task Scheduler (user session) |
 

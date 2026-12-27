@@ -88,7 +88,7 @@ An Axios instance with a request interceptor that automatically injects `Authori
 
 ```ts
 listFiles()                  → Promise<RemoteFile[]>   // GET /api/files
-uploadFiles(fileList)        → Promise<void>            // POST /api/files/upload (multipart)
+uploadFiles(files)           → Promise<string[]>        // POST /api/files/upload; the names they were saved under
 downloadUrl(fileName)        → string                   // /api/files/download/{name}?token=...
 deleteFile(fileName)         → Promise<void>            // DELETE /api/files/{name}
 ```
@@ -97,11 +97,16 @@ deleteFile(fileName)         → Promise<void>            // DELETE /api/files/{
 
 `uploadFiles` wraps the `FileList` into a `FormData` with all files appended under the key `"files"`, then POSTs it. The backend iterates `form.Files` to receive all of them.
 
+### `previews.ts` — Previews
+
+Addresses for thumbnails, media and PDF pages, and requests for text, zip contents and PDF page sizes.
+
 ### `chat.ts` — Chat and logs
 
 ```ts
 createChatConnection()       → HubConnection             // SignalR connection to /hubs/chat
-getChatLogDates()            → Promise<string[]>         // GET /api/chat/logs
+getChatDays()                → Promise<ChatDay[]>        // GET /api/chat/days
+searchChat(filter, skip)     → Promise<ChatResults>      // GET /api/chat/search
 getChatLog(date)             → Promise<ChatMessage[]>    // GET /api/chat/logs/{date}
 deleteChatLog(date)          → Promise<void>             // DELETE /api/chat/logs/{date}
 ```
@@ -115,14 +120,14 @@ deleteChatLog(date)          → Promise<void>             // DELETE /api/chat/l
 ## App shell (`App.tsx`)
 
 - Shows `Login` until there is a token, then the main menu.
-- The open page is kept in the URL hash (`#menu`, `#chat`, `#files`, `#screen`, `#days`), so Back and reload work.
+- The open page is kept in the URL hash (`#menu`, `#chat`, `#files`, `#screen`, `#days`), so Back and reload work. History has more to it: `#days?q=words` is a search and `#days/2026-12-26/3` is a day opened at a message.
 - Chat and Files stay mounted while hidden, so drafts, new messages and uploads survive switching pages. Screen is unmounted, which stops the stream.
 - Messages that arrive while another page is open are counted in a badge on Chat.
 - The sender name is `Phone` or `PC`, from the user agent.
 
 ### Main menu (`MainMenu.tsx`, `Emblem.tsx`)
 
-An even grid of tiles: Chat, Files, Screen, Send files, Earlier days, Sign out. The selected tile is highlighted and explained in the bar at the bottom. Send files opens the file picker straight away, which only works if it happens inside the tap, so `Files` hands `App` a function for it (`pickRef`).
+An even grid of tiles: Chat, Files, Screen, Send files, History, Sign out. The selected tile is highlighted and explained in the bar at the bottom. Send files opens the file picker straight away, which only works if it happens inside the tap, so `Files` hands `App` a function for it (`pickRef`).
 
 `lib/arrowKeys.ts` moves the selection with the arrow keys, here and in the file and day lists. It looks for elements marked `data-stop`.
 
@@ -133,13 +138,16 @@ An even grid of tiles: Chat, Files, Screen, Send files, Earlier days, Sign out. 
 | File | Role |
 |---|---|
 | `lib/useChat.ts` | Connection and today's messages. Reloads today's log after a reconnect, so nothing sent in between is missed |
-| `components/Chat.tsx` | Page and message box |
-| `components/MessageList.tsx` | Bubbles, links, copying |
-| `components/ChatHistory.tsx` | Earlier days: view, download, delete |
+| `components/Chat.tsx` | Page, search in today's chat, message box with attachments |
+| `components/MessageList.tsx` | Bubbles, links, files, copying |
+| `components/ChatHistory.tsx` | Every day: search, filters, view, download, delete |
+| `lib/highlight.ts` | Splits a search into words and marks them. Must match `Terms()` in `ChatLogService` |
 
 - Line breaks and indentation are shown as sent (`white-space: pre-wrap`), and long unbroken text wraps.
 - Enter sends on a PC and Shift+Enter starts a new line. On touch devices Enter starts a new line, because phone keyboards have no Shift+Enter.
 - Tapping a bubble, or its Copy button, copies the whole message.
+- Files can be attached, pasted or dropped. They are uploaded first and then announced with `SendFile`; the text goes with the first one. If something fails, whatever wasn't sent stays in the box, and a retry doesn't upload it again.
+- The history list stays mounted while a day is open, so going back finds the same results at the same place.
 
 ### Copying (`lib/clipboard.ts`)
 
@@ -149,9 +157,28 @@ An even grid of tiles: Chat, Files, Screen, Send files, Earlier days, Sign out. 
 
 ## Files (`Files.tsx`)
 
-A list or grid on one side and the selected file on the other, with its full name, size, date, Download and Delete. On a phone the selected file is shown below the list. Double-clicking a file, or pressing Enter on it, downloads it.
+A list or grid on one side and the selected file on the other, with its full name, size, date, Open, Download and Delete. On a phone the selected file is shown below the list. Double-clicking a file, pressing Enter on it, or tapping the selected one again opens the viewer.
+
+Above the list are search, sorting and a button for each kind of file there is. `lib/fileKinds.ts` decides the kind, and how a file can be previewed.
 
 Deleting takes two taps (`ConfirmButton`): the first turns the button into "Delete?". Files can also be dropped onto the page.
+
+### Thumbnails (`Thumb.tsx`)
+
+The file's icon, covered by a small picture once it has loaded. Pictures load only when they scroll into view.
+
+### Viewer (`Viewer.tsx`)
+
+A full-window `<dialog>` used by Files and by chat. It adds a browser history entry, so the phone's Back button closes it.
+
+| Kind | Shown with |
+|---|---|
+| Pictures | `ImageView.tsx`, which zooms with the same `View` class as the screen page. The PC's converted copy is used for formats the browser can't read and for files over 15 MB |
+| Video, music | The browser's own player |
+| PDF | Pages as pictures from the PC, because phone browsers can't show a PDF inside a page |
+| Text, code | Plain text. CSV and TSV as a table (`lib/table.ts`) |
+| Zip | List of its files |
+| Anything else | Name, size and a Download button |
 
 ---
 

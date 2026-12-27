@@ -50,6 +50,8 @@ builder.Services.PostConfigure<RemoteLinkOptions>(opts =>
         opts.ChatLogPath = Path.Combine(baseDir, opts.ChatLogPath);
 });
 builder.Services.AddSingleton<AccessToken>();
+builder.Services.AddSingleton<FileStore>();
+builder.Services.AddSingleton<PreviewService>();
 builder.Services.AddSingleton<ScreenSessions>();
 builder.Services.AddSingleton<ScreenSocket>();
 builder.Services.AddSingleton<H264Encoder>();

@@ -3,12 +3,12 @@
 ## Project File (`RemoteLink.Api.csproj`)
 
 ```xml
-<TargetFramework>net10.0-windows</TargetFramework>
+<TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
 <UseWindowsForms>true</UseWindowsForms>
 <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 ```
 
-- `net10.0-windows` is required because the app uses `System.Windows.Forms.Screen` (monitor enumeration), DXGI and GDI (screen capture) and `System.Drawing` (JPEG). These are Windows-only APIs.
+- A Windows target is required because the app uses `System.Windows.Forms.Screen` (monitor enumeration), DXGI and GDI (screen capture) and `System.Drawing` (JPEG). These are Windows-only APIs. The `10.0.19041.0` part adds WinRT, which `PreviewService` uses. `FolderProfile.pubxml` must name the same framework.
 - `UseWindowsForms>true` adds the WinForms SDK references needed to use `Screen`, `Bitmap`, `Graphics`, etc.
 - `AllowUnsafeBlocks>true` is required by the capture and encoding code in `Screens/`, which works on raw picture memory.
 - `Vortice.Direct3D11` and `Vortice.DXGI` are the managed bindings used for Desktop Duplication.
@@ -91,6 +91,8 @@ builder.Services.AddControllers();
 builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 4 * 1024 * 1024);
 builder.Services.Configure<RemoteLinkOptions>(...);
 builder.Services.AddSingleton<AccessToken>();
+builder.Services.AddSingleton<FileStore>();
+builder.Services.AddSingleton<PreviewService>();
 builder.Services.AddSingleton<ScreenSessions>();
 builder.Services.AddSingleton<ScreenSocket>();
 builder.Services.AddSingleton<H264Encoder>();
@@ -103,6 +105,8 @@ builder.Services.AddCors(...);
 
 - SignalR's message limit is raised from 32 KB, which would drop the connection when someone pastes a long text into chat.
 - `AccessToken` — compares tokens with the configured password in constant time.
+- `FileStore` — the upload folder. Every file name from a client goes through it.
+- `PreviewService` — thumbnails and PDF pages; singleton because it limits how many are made at once.
 - `ScreenSessions` — singleton holding what viewers share: connections, selected display, quality.
 - `H264Encoder` — singleton because opening the FFmpeg codec is expensive.
 - `ScreenStreamService` — hosted service that owns the capture thread. It sleeps while nobody is watching.
@@ -191,23 +195,58 @@ Files are returned ordered newest-first by `LastWriteTimeUtc`.
 
 #### `POST /api/files/upload`
 
-Accepts `multipart/form-data`. Iterates `Request.Form.Files` and writes each file to `UploadPath`. `Path.GetFileName` is applied to each filename to strip any directory components (security: prevents path traversal). Files are overwritten if they already exist.
+Accepts `multipart/form-data` and streams each file to `UploadPath`. `FileStore.Create` strips any folders from the name, and adds ` (2)`, ` (3)` and so on when the name is taken, so nothing is overwritten. A file that is cut off half-way is removed.
+
+Returns the names the files were saved under: `{ "uploaded": ["photo (2).jpg"] }`.
 
 #### `GET /api/files/download/{fileName}`
 
-Returns the file as `application/octet-stream` with `Content-Disposition: attachment`. `Path.GetFileName` is applied to the route parameter to prevent path traversal. Returns 404 if the file doesn't exist.
+Returns the file as `application/octet-stream` with `Content-Disposition: attachment`. Supports ranges, so an interrupted download can resume. Returns 404 if the file doesn't exist.
 
 Since this is a download link (`<a href="..." download>`), it cannot send a Bearer header. Authentication is handled via `?token=<password>` in the URL instead.
 
 #### `DELETE /api/files/{fileName}`
 
-Deletes the named file from `UploadPath`. Returns `204 No Content` on success, `404` if not found.
+Deletes the named file from `UploadPath`. Returns `204 No Content` on success, `404` if not found, `409` if it is open in another program. Its cached previews are removed too.
 
 ---
 
-### `ChatController` — `GET|DELETE /api/chat/logs`
+### `PreviewsController` — `GET /api/previews`
+
+Everything the file viewer shows. These addresses are used by `<img>`, `<video>` and `<audio>`, so the token goes in `?token=`. Adding `v=<date>` lets the browser keep the picture for 30 days.
+
+| Endpoint | Returns |
+|---|---|
+| `thumb/{name}?size=` | JPEG up to 320, 960 or 2400 px. 404 when the file has no picture |
+| `media/{name}` | The file itself, with seeking. Only pictures, video and audio, otherwise 415 |
+| `pdf/{name}` | Size of every page. 422 when damaged or password-protected |
+| `pdf/{name}/{page}?width=` | One page as a JPEG, 800, 1400 or 2400 px wide. Pages count from 0 |
+| `text/{name}` | `{ text, truncated }`, at most 512 KB. 415 when it isn't text |
+| `archive/{name}` | `{ count, size, entries }` of a zip, at most 2000 entries |
+
+`media` sends a `sandbox` content policy, because an uploaded SVG opened by itself could otherwise run scripts on this site.
+
+---
+
+### `ChatController` — `/api/chat`
 
 All endpoints require authentication.
+
+#### `GET /api/chat/days`
+
+One line per saved day, newest first: `{ date, count, files, links, preview }`.
+
+#### `GET /api/chat/search`
+
+| Parameter | Meaning |
+|---|---|
+| `q` | Words that must all appear in the message or its file name. `"Quoted words"` stay together |
+| `sender` | `Phone` or `PC` |
+| `from`, `to` | Dates, both included |
+| `type` | `links`, `files` or `long` (more than one line) |
+| `skip`, `take` | Paging, at most 200 at a time |
+
+Returns `{ total, days, hits }`, newest first. Each hit has its `date` and `index`, its position in that day's log.
 
 #### `GET /api/chat/logs`
 
@@ -243,9 +282,10 @@ Deletes the JSON file for the given date. Returns `204` on success, `404` if no 
 ### `ChatHub` — `/hubs/chat`
 
 ```csharp
-public class ChatHub(ChatLogService logService) : Hub
+public class ChatHub(ChatLogService logService, FileStore files) : Hub
 {
-    public async Task SendMessage(string sender, string message)
+    public Task SendMessage(string sender, string message)
+    public Task SendFile(string sender, string fileName, string message)
 }
 ```
 
@@ -254,12 +294,14 @@ public class ChatHub(ChatLogService logService) : Hub
 **`SendMessage(sender, message)`**
 
 1. Captures `DateTime.UtcNow` as the timestamp.
-2. Broadcasts `"ReceiveMessage"` to **all connected clients** (including the sender) with `sender`, `message`, and `timestamp`.
+2. Broadcasts `"ReceiveMessage"` to **all connected clients** (including the sender) with `sender`, `message`, `timestamp` and `file`.
 3. Appends the message to the daily log file via `ChatLogService.AppendAsync`.
+
+**`SendFile(sender, fileName, message)`** does the same for a file that has already been uploaded. `message` is the caption and may be empty.
 
 Broadcasting back to the sender (instead of all-except-sender) is intentional: the client does not optimistically add its own message to the UI — it only shows messages received from the hub. This keeps the server as the single source of truth and ensures the logged timestamp matches what the UI displays.
 
-**Client event to listen for:** `"ReceiveMessage"` — `(sender: string, message: string, timestamp: string)`
+**Client event to listen for:** `"ReceiveMessage"` — `(sender: string, message: string, timestamp: string, file: string | null)`
 
 ---
 
@@ -331,17 +373,14 @@ Manages persistent chat history stored as JSON files: one file per day, named `{
 #### Log record
 
 ```csharp
-public record ChatLogEntry(string Sender, string Message, DateTime Timestamp);
+public record ChatLogEntry(string Sender, string Message, DateTime Timestamp, string? File = null);
 ```
 
 #### Thread safety
 
-A `SemaphoreSlim(1, 1)` guards all write operations. Read operations (`GetEntriesAsync`, `GetDates`) are not locked because:
-- File reads are atomic at the OS level for small files.
-- `GetDates` only calls `Directory.GetFiles`, which is inherently safe.
-- `Delete` calls `File.Delete` which is atomic.
+A `SemaphoreSlim(1, 1)` guards appending and reading a day's file. Appending reads, changes and rewrites the whole file, so two at once would lose a message, and a read in the middle would see half a file.
 
-Only `AppendAsync` is locked because it reads → modifies → writes the JSON array, and concurrent appends without locking would cause race conditions (one write overwriting another's appended entry).
+A damaged log is skipped by `GetDaysAsync` and `SearchAsync`, so it can't hide the others.
 
 #### `AppendAsync(entry)`
 
@@ -365,6 +404,18 @@ Scans the log directory for files matching `????-??-??.json`, extracts the date 
 - **Reading**: `PropertyNameCaseInsensitive = true` so it tolerates both `Sender`/`sender` when deserializing.
 
 ---
+
+### `PreviewService`
+
+Makes JPEGs with what Windows already has:
+
+| File | Made by |
+|---|---|
+| Pictures | WIC, turned upright, with anything transparent on white |
+| PDF | `Windows.Data.Pdf` |
+| Video, album art, Office files | Explorer's own thumbnails |
+
+Results are kept in `%TEMP%\RemoteLink\previews`, under a name made from the file's path, size and date, so a changed file gets a new picture. Pictures older than 30 days are removed at startup. Only two to four are made at a time, so a folder full of photos doesn't slow the PC down.
 
 ### `RemoteInputService`
 

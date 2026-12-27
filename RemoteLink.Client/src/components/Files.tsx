@@ -1,51 +1,60 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type DragEvent, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type DragEvent, type Ref } from 'react';
 import { deleteFile, downloadUrl, listFiles, openUploadFolder, uploadFiles, type RemoteFile } from '../api/files';
 import { moveWithArrows } from '../lib/arrowKeys';
-import { isPhone } from '../lib/device';
+import { isPhone, isTouch } from '../lib/device';
+import { formatDate, formatSize, KIND_LABELS, kindOf, type FileKind } from '../lib/fileKinds';
+import { matchesAll, searchTerms } from '../lib/highlight';
 import ConfirmButton from './ConfirmButton';
-import Icon, { type IconName } from './Icon';
+import Highlight from './Highlight';
+import Icon from './Icon';
+import SearchBox from './SearchBox';
+import Thumb from './Thumb';
+import Viewer from './Viewer';
 
 type ViewMode = 'list' | 'grid';
 const VIEW_STORAGE_KEY = 'files-view-mode';
 
-const KINDS: [IconName, RegExp][] = [
-  ['image', /\.(jpe?g|png|gif|webp|svg|bmp|ico|heic|avif)$/i],
-  ['video', /\.(mp4|mov|avi|mkv|webm)$/i],
-  ['music', /\.(mp3|wav|ogg|flac|aac|m4a)$/i],
-  ['document', /\.(pdf|docx?|txt|md|xlsx?|pptx?|csv)$/i],
-  ['archive', /\.(zip|rar|7z|tar|gz)$/i],
-];
-const iconFor = (name: string): IconName => KINDS.find(([, pattern]) => pattern.test(name))?.[0] ?? 'file';
-
-function formatSize(bytes: number): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let unit = 0;
-  while (bytes >= 1024 && unit < units.length - 1) { bytes /= 1024; unit++; }
-  return `${bytes.toFixed(unit ? 1 : 0)} ${units[unit]}`;
-}
-
-const formatDate = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-
-function download(name: string) {
-  const link = document.createElement('a');
-  link.href = downloadUrl(name);
-  link.download = name;
-  link.click();
-}
+type Sort = 'newest' | 'oldest' | 'name' | 'largest';
+const SORT_STORAGE_KEY = 'files-sort';
+const SORTS: Record<Sort, [string, (a: RemoteFile, b: RemoteFile) => number]> = {
+  newest: ['Newest first', (a, b) => b.modified.localeCompare(a.modified)],
+  oldest: ['Oldest first', (a, b) => a.modified.localeCompare(b.modified)],
+  name: ['Name', (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })],
+  largest: ['Largest first', (a, b) => b.size - a.size],
+};
 
 export default function Files({ active, pickRef }: { active: boolean; pickRef: Ref<() => void> }) {
   const [files, setFiles] = useState<RemoteFile[] | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [selectedName, setSelectedName] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [query, setQuery] = useState('');
+  const [wantedKind, setWantedKind] = useState<FileKind | 'all'>('all');
+  const [sort, setSort] = useState<Sort>(() => {
+    const saved = localStorage.getItem(SORT_STORAGE_KEY) as Sort | null;
+    return saved && saved in SORTS ? saved : 'newest';
+  });
+  const wasSelected = useRef(false);
   const [dragOver, setDragOver] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>(
     () => (localStorage.getItem(VIEW_STORAGE_KEY) === 'grid' ? 'grid' : 'list'));
   const inputRef = useRef<HTMLInputElement>(null);
   useImperativeHandle(pickRef, () => () => inputRef.current?.click(), []);
   const uploading = progress !== null;
-  const selected = files?.find((f) => f.name === selectedName) ?? files?.[0];
+
+  const terms = useMemo(() => searchTerms(query), [query]);
+  const counts = useMemo(() => {
+    const found = new Map<FileKind, number>();
+    for (const file of files ?? []) found.set(kindOf(file.name), (found.get(kindOf(file.name)) ?? 0) + 1);
+    return found;
+  }, [files]);
+  const kind = wantedKind !== 'all' && counts.has(wantedKind) ? wantedKind : 'all'; // its last file may just have been deleted
+  const shown = useMemo(() => files
+    ?.filter((f) => (kind === 'all' || kindOf(f.name) === kind) && matchesAll(f.name, terms))
+    .sort(SORTS[sort][1]), [files, kind, terms, sort]);
+  const selected = shown?.find((f) => f.name === selectedName) ?? shown?.[0];
 
   const refresh = useCallback(() => listFiles().then(
     (list) => { setFiles(list); setError(''); },
@@ -59,13 +68,22 @@ export default function Files({ active, pickRef }: { active: boolean; pickRef: R
     setViewMode(mode);
   }
 
+  function changeSort(next: Sort) {
+    localStorage.setItem(SORT_STORAGE_KEY, next);
+    setSort(next);
+  }
+
   async function upload(list: FileList | null) {
     if (!list?.length || uploading) return;
     setProgress(0);
     setError('');
+    setNote('');
     try {
-      await uploadFiles(list, setProgress);
+      const names = await uploadFiles(list, setProgress);
+      const renamed = names.filter((name) => !Array.from(list).some((f) => f.name === name));
+      if (renamed.length) setNote(`That name was already taken, so the new file is saved as ${renamed.join(', ')}.`);
       await refresh();
+      if (names.length) setSelectedName(names[0]);
     } catch {
       setError('The upload didn’t finish. Try again.');
     } finally {
@@ -75,10 +93,12 @@ export default function Files({ active, pickRef }: { active: boolean; pickRef: R
   }
 
   async function remove(name: string) {
-    const index = files?.findIndex((f) => f.name === name) ?? -1;
+    const index = shown?.findIndex((f) => f.name === name) ?? -1;
     try {
       await deleteFile(name);
-      setSelectedName((files?.[index + 1] ?? files?.[index - 1])?.name ?? null);
+      const next = (shown?.[index + 1] ?? shown?.[index - 1])?.name ?? null;
+      setSelectedName(next);
+      if (viewing && next) setViewing(next);
       await refresh();
     } catch {
       setError(`Couldn’t delete ${name}. It may be open on the PC.`);
@@ -120,44 +140,68 @@ export default function Files({ active, pickRef }: { active: boolean; pickRef: R
       )}
       {error && <p className="error" role="alert">{error}</p>}
 
+      {note && <p className="note" role="status">{note}<button type="button" className="btn btn-icon btn-quiet" aria-label="Dismiss" onClick={() => setNote('')}><Icon name="close" /></button></p>}
+
+      {!!files?.length && (
+        <div className="file-tools">
+          <SearchBox label="Search files" value={query} onChange={setQuery} />
+          <span className="option-select">
+            <select aria-label="Sort" value={sort} onChange={(e) => changeSort(e.target.value as Sort)}>
+              {Object.entries(SORTS).map(([id, [label]]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+            <Icon name="chevronDown" />
+          </span>
+          <div className="kinds" role="group" aria-label="Kind of file">
+            <button type="button" aria-pressed={kind === 'all'} onClick={() => setWantedKind('all')}>All <span>{files.length}</span></button>
+            {(Object.keys(KIND_LABELS) as FileKind[]).filter((k) => counts.has(k)).map((k) => (
+              <button type="button" key={k} data-kind={k} aria-pressed={kind === k} onClick={() => setWantedKind(k)}>
+                <Icon name={k} />{KIND_LABELS[k]} <span>{counts.get(k)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Like a game's bag: the list on one side, whatever is selected in full on the other. */}
       <div className="bag">
         <ul className={viewMode === 'grid' ? 'rows rows-grid' : 'rows'} onKeyDown={moveWithArrows}>
           {files?.length === 0 && !uploading && (
             <li className="empty">No files yet. {isPhone ? 'Tap Upload to send one to your PC.' : 'Drop some here, or use Upload.'}</li>
           )}
-          {files?.map((file) => {
-            const icon = iconFor(file.name);
-            return (
-              <li className="row" key={file.name}>
-                <button type="button" className="row-main" data-stop data-selected={file === selected || undefined}
-                  aria-current={file === selected || undefined}
-                  onClick={() => setSelectedName(file.name)} onFocus={() => setSelectedName(file.name)}
-                  onDoubleClick={() => download(file.name)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); download(file.name); } }}>
-                  <span className="file-icon" data-kind={icon}><Icon name={icon} /></span>
-                  <span className="file-name">{file.name}</span>
-                  <span className="file-size">{formatSize(file.size)}</span>
-                </button>
-              </li>
-            );
-          })}
+          {!!files?.length && shown?.length === 0 && <li className="empty">No file has that in its name{kind !== 'all' && ` under ${KIND_LABELS[kind]}`}.</li>}
+          {shown?.map((file) => (
+            <li className="row" key={file.name}>
+              <button type="button" className="row-main" data-stop data-selected={file === selected || undefined}
+                aria-current={file === selected || undefined}
+                onPointerDown={() => { wasSelected.current = file === selected; }}
+                onClick={() => { setSelectedName(file.name); if (isTouch && wasSelected.current) setViewing(file.name); }}
+                onFocus={() => setSelectedName(file.name)}
+                onDoubleClick={() => setViewing(file.name)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setViewing(file.name); } }}>
+                <span className="file-icon"><Thumb file={file} /></span>
+                <span className="file-name"><Highlight text={file.name} terms={terms} /></span>
+                <span className="file-size">{formatSize(file.size)}</span>
+              </button>
+            </li>
+          ))}
         </ul>
 
         {selected && (
           <aside className="item" aria-label="Selected file">
-            <span className="item-art" data-kind={iconFor(selected.name)}><Icon name={iconFor(selected.name)} /></span>
+            <button type="button" className="item-art" aria-label={`Open ${selected.name}`} onClick={() => setViewing(selected.name)}><Thumb file={selected} size={960} /></button>
             <div className="item-text">
               <h2>{selected.name}</h2>
               <p>{formatSize(selected.size)} · {formatDate(selected.modified)}</p>
             </div>
             <div className="item-actions">
-              <a className="btn btn-primary" href={downloadUrl(selected.name)} download={selected.name}><Icon name="download" />Download</a>
+              <button type="button" className="btn btn-primary" onClick={() => setViewing(selected.name)}><Icon name="eye" />Open</button>
+              <a className="btn" href={downloadUrl(selected.name)} download={selected.name}><Icon name="download" />Download</a>
               <ConfirmButton key={selected.name} text="Delete" label={`Delete ${selected.name}`} onConfirm={() => remove(selected.name)} />
             </div>
           </aside>
         )}
       </div>
+      {viewing && shown && <Viewer files={shown} current={viewing} onChange={(name) => { setViewing(name); setSelectedName(name); }} onClose={() => setViewing(null)} onDelete={remove} />}
       {dragOver && <div className="drop-hint">Drop to upload</div>}
     </section>
   );

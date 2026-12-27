@@ -12,10 +12,11 @@ export async function listFiles(): Promise<RemoteFile[]> {
   return data;
 }
 
+/** Resolves to the names the files got on the PC, which differ when a name was already taken. */
 export async function uploadFiles(
-  files: FileList,
+  files: Iterable<File>,
   onProgress?: (percent: number) => void,
-): Promise<void> {
+): Promise<string[]> {
   const form = new FormData();
   for (const file of Array.from(files)) form.append('files', file);
 
@@ -33,7 +34,7 @@ export async function uploadFiles(
 
     xhr.onload = () =>
       xhr.status >= 200 && xhr.status < 300
-        ? resolve()
+        ? resolve((JSON.parse(xhr.responseText) as { uploaded: string[] }).uploaded)
         : reject(new Error(`${xhr.status}`));
     xhr.onerror  = () => reject(new Error('Network error'));
     xhr.onabort  = () => reject(new Error('Aborted'));
@@ -44,7 +45,7 @@ export async function uploadFiles(
 
 export function downloadUrl(fileName: string): string {
   const token = getToken();
-  return `/api/files/download/${encodeURIComponent(fileName)}?token=${token}`;
+  return `/api/files/download/${encodeURIComponent(fileName)}?token=${encodeURIComponent(token ?? '')}`;
 }
 
 export async function deleteFile(fileName: string): Promise<void> {

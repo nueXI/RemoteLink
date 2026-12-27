@@ -1,23 +1,20 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
 using RemoteLink.Api.Filters;
-using RemoteLink.Api.Options;
+using RemoteLink.Api.Services;
 
 namespace RemoteLink.Api.Controllers;
 
 [ApiController]
 [Route("api/files")]
-public sealed class FilesController(IOptions<RemoteLinkOptions> options) : ControllerBase
+public sealed class FilesController(FileStore store, PreviewService previews) : ControllerBase
 {
-    private readonly string _uploadPath = Path.GetFullPath(options.Value.UploadPath);
-
     [HttpGet]
     public IActionResult List()
     {
-        var files = Directory.GetFiles(_uploadPath)
+        var files = Directory.GetFiles(store.Root)
             .Select(f => new FileInfo(f))
             .Select(f => new { f.Name, Size = f.Length, Modified = f.LastWriteTimeUtc })
             .OrderByDescending(f => f.Modified);
@@ -50,13 +47,17 @@ public sealed class FilesController(IOptions<RemoteLinkOptions> options) : Contr
                 continue;
 
             var rawName = cd.FileNameStar.Value ?? cd.FileName.Value ?? string.Empty;
-            var safeName = Path.GetFileName(rawName);
-            if (string.IsNullOrEmpty(safeName)) continue;
-
-            var dest = Path.Combine(_uploadPath, safeName);
-            await using var fileStream = System.IO.File.Create(dest);
-            await section.Body.CopyToAsync(fileStream, cancellationToken);
-            uploaded.Add(safeName);
+            await using var fileStream = store.Create(rawName);
+            if (fileStream is null) continue;
+            try { await section.Body.CopyToAsync(fileStream, cancellationToken); }
+            catch
+            {
+                // The phone went away half-way. Half a file is worse than none.
+                await fileStream.DisposeAsync();
+                System.IO.File.Delete(fileStream.Name);
+                throw;
+            }
+            uploaded.Add(Path.GetFileName(fileStream.Name));
         }
 
         return Ok(new { uploaded });
@@ -65,34 +66,25 @@ public sealed class FilesController(IOptions<RemoteLinkOptions> options) : Contr
     [HttpGet("open-folder")]
     public IActionResult OpenFolder()
     {
-        System.Diagnostics.Process.Start("explorer.exe", _uploadPath);
+        System.Diagnostics.Process.Start("explorer.exe", store.Root);
         return NoContent();
     }
 
     [HttpGet("download/{fileName}")]
     public IActionResult Download(string fileName)
     {
-        var safeName = Path.GetFileName(fileName);
-        var filePath = Path.Combine(_uploadPath, safeName);
-
-        if (!System.IO.File.Exists(filePath))
-            return NotFound();
-
-        return PhysicalFile(filePath, "application/octet-stream", safeName);
+        if (store.Find(fileName) is not { } file) return NotFound();
+        return PhysicalFile(file.FullName, "application/octet-stream", file.Name, enableRangeProcessing: true);
     }
 
     [HttpDelete("{fileName}")]
     public IActionResult Delete(string fileName)
     {
-        var safeName = Path.GetFileName(fileName);
-        var filePath = Path.Combine(_uploadPath, safeName);
-
-        if (!System.IO.File.Exists(filePath))
-            return NotFound();
-
+        if (store.Find(fileName) is not { } file) return NotFound();
         try
         {
-            System.IO.File.Delete(filePath);
+            file.Delete();
+            previews.Forget(file);
             return NoContent();
         }
         catch (IOException)

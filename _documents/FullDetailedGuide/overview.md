@@ -8,8 +8,8 @@ RemoteLink is a local-network tool that lets a phone (or any browser on the same
 
 | Feature | Description |
 |---|---|
-| **Chat** | Real-time messaging between PC and phone, with per-day logs. Line breaks are kept; tapping a message copies it |
-| **Files** | Upload files from phone to PC, download files from PC to phone |
+| **Chat** | Real-time messaging between PC and phone, with per-day logs. Line breaks are kept; tapping a message copies it. Files can be sent in chat, and every day can be searched and filtered |
+| **Files** | Upload files from phone to PC, download files from PC to phone. Thumbnails, search, filters, and a viewer for pictures, video, music, PDF, text and zip files |
 | **Screen** | Live stream of any connected display, up to 60 fps, with optional PC sound. H.264 on plain HTTP as well as HTTPS, with JPEG as fallback |
 | **Remote Control** | Mouse, scrolling, dragging, typing and shortcuts, from touch or from a PC's own mouse and keyboard |
 
@@ -20,11 +20,12 @@ RemoteLink is a local-network tool that lets a phone (or any browser on the same
 ### Backend
 | Layer | Technology |
 |---|---|
-| Runtime | .NET 10, Windows only (`net10.0-windows`) |
+| Runtime | .NET 10, Windows only (`net10.0-windows10.0.19041.0`) |
 | Web framework | ASP.NET Core 10 (MVC + Kestrel) |
 | Real-time | SignalR for chat, a plain WebSocket for the screen |
 | Screen capture | DXGI Desktop Duplication (`Vortice.Direct3D11`, `Vortice.DXGI`), falling back to GDI |
 | H.264 encoding | `Sdcb.FFmpeg 7.0.0` + `Sdcb.FFmpeg.runtime.windows-x64 7.1.0` (bundles FFmpeg 7.x DLLs via NuGet) |
+| Previews | WIC, `Windows.Data.Pdf` and Explorer thumbnails (WinRT) |
 | Input simulation | `user32.dll SendInput` via P/Invoke |
 | Logging | RunamiLogger (local NuGet package) |
 | Hosting | Task Scheduler — runs in user's interactive Windows session |
@@ -47,7 +48,7 @@ RemoteLink is a local-network tool that lets a phone (or any browser on the same
 Browser (phone or PC)
    │  one port, served by Kestrel
    ├── GET  /              static files (wwwroot)
-   ├── HTTP /api/*         AuthController, FilesController, ChatController
+   ├── HTTP /api/*         AuthController, FilesController, PreviewsController, ChatController
    ├── WS   /hubs/chat     ChatHub ── ChatLogService
    └── WS   /ws/screen     ScreenSocket
                              │  commands in: display, quality, mouse, keys
@@ -99,6 +100,7 @@ RemoteLink/
 │   ├── Controllers/
 │   │   ├── AuthController.cs
 │   │   ├── FilesController.cs
+│   │   ├── PreviewsController.cs     ← thumbnails, media, PDF pages, text, zip contents
 │   │   └── ChatController.cs
 │   ├── Hubs/
 │   │   └── ChatHub.cs
@@ -118,7 +120,9 @@ RemoteLink/
 │   ├── Services/
 │   │   ├── AccessToken.cs
 │   │   ├── AudioCaptureService.cs
-│   │   ├── ChatLogService.cs
+│   │   ├── ChatLogService.cs         ← also search
+│   │   ├── FileStore.cs              ← the upload folder
+│   │   ├── PreviewService.cs
 │   │   └── RemoteInputService.cs
 │   ├── Options/
 │   │   └── RemoteLinkOptions.cs
@@ -127,10 +131,11 @@ RemoteLink/
 │   └── RemoteLink.Api.csproj
 └── RemoteLink.Client/                ← frontend source
     ├── src/
-    │   ├── api/                      ← auth, client, chat, files
+    │   ├── api/                      ← auth, client, chat, files, previews
     │   ├── components/               ← Login, MainMenu, Chat, ChatHistory, MessageList, Files,
-    │   │                               Screen, ScreenSettings, ScreenKeyboard, Icon, Emblem, ConfirmButton
-    │   ├── lib/                      ← arrowKeys, clipboard, device, useAppHeight, useChat
+    │   │                               Viewer, ImageView, DocumentViews, Thumb, Screen, ScreenSettings,
+    │   │                               ScreenKeyboard, Option, SearchBox, Highlight, Icon, Emblem, ConfirmButton
+    │   ├── lib/                      ← arrowKeys, clipboard, device, fileKinds, highlight, table, useAppHeight, useChat
     │   ├── screen/                   ← session, connection, renderers, h264, audio, view, gestures, keys
     │   ├── App.tsx
     │   ├── main.tsx
